@@ -252,7 +252,7 @@ def build_graph(deps: Deps) -> "CompiledGraph":
 
 ---
 
-## 13. 面试可讲点
+## 13. 设计要点
 
 1. 为什么显式状态机而非 AgentExecutor——**HITL 持久化挂起是合规硬约束，不是偏好**。
 2. 并行 fan-out 用 `Send` + reducer 解决合并。

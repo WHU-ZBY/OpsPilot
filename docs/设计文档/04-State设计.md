@@ -120,7 +120,7 @@ class IncidentState(TypedDict, total=False):
 
 ---
 
-## 4. reducer 详解（面试重点）
+## 4. reducer 详解（关键设计）
 
 ### 4.1 为什么并行必须用 reducer
 logs 与 metrics 子图在**同一超步并行**执行、都向 `evidence` 追加。若无 reducer，LangGraph 会抛 `InvalidUpdateError`（同一 key 被多节点并发更新）；若有 reducer，则按声明的函数合并，避免后写覆盖先写（lost update）。
@@ -222,7 +222,7 @@ class Evidence(BaseModel):
 
 ---
 
-## 12. 面试可讲点
+## 12. 设计要点
 
 1. 为什么用 `TypedDict + Annotated reducer` 而非 dataclass / 纯 dict。
 2. reducer 如何解决并行 fan-out 的 lost update 与 `InvalidUpdateError`。
