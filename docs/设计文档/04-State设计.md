@@ -43,7 +43,7 @@ from datetime import datetime
 from typing import Annotated, Literal, TypedDict
 
 from opspilot.models import (
-    ActionPlan, ApprovalDecision, Evidence, ExecutionResult,
+    ActionPlan, ApprovalDecision, ContextState, Evidence, ExecutionResult,
     Hypothesis, NodeError, TriageResult, VerificationResult,
 )
 
@@ -84,6 +84,11 @@ class IncidentState(TypedDict, total=False):
     hypotheses: list[Hypothesis]
     root_cause: Hypothesis | None
     confidence: float
+    plan_version: int
+
+    # —— 上下文 / 记忆（compact / finalize 写）——
+    context: ContextState | None
+    memory_refs: list[str]
 
     # —— 方案 / 审批 / 执行 / 验证（单一写者）——
     plan: ActionPlan | None
@@ -112,6 +117,9 @@ class IncidentState(TypedDict, total=False):
 | `token_spent` | int | **operator.add** | 各 LLM 节点 | 预算判定 | — |
 | `degraded_sources` | list[str] | **merge_sources** | 子图 | diagnose/route | — |
 | `hypotheses` / `root_cause` / `confidence` | — | 无（单写） | diagnose | plan | — |
+| `plan_version` | int | 无（单写） | diagnose/plan | 路由/审计 | 单调递增，重规划版本 |
+| `context` | ContextState | 无（单写） | compact | 各 LLM 节点 | 摘要+保留项，原文外置 |
+| `memory_refs` | list[str] | 无 | finalize | plan | 指针，非正文 |
 | `plan` / `risk_level` | ActionPlan / enum | 无 | plan | gate | plan 精简，参数结构化 |
 | `approval` | ApprovalDecision | 无 | gate | execute | — |
 | `execution` / `verification` | — | 无 | execute/verify | verify/finalize | 结果摘要 |
@@ -162,6 +170,21 @@ class Evidence(BaseModel):
 
 > [!important] grounding / 引用校验
 > `diagnose` / `plan` 的输出若引用 `evidence_id`，必须在该 state 的 `evidence` 集合中**真实存在**，否则拒绝该结论（防幻觉）。这是"无证据引用即拒绝"的落地机制。
+
+### 5.1 ContextState（上下文压缩状态，FR-13）
+
+```python
+class ContextState(BaseModel):
+    token_budget: int
+    retained: dict[str, str]   # 目标/约束/否定条件/未完成项等结构化保留
+    summary: str               # 过程摘要（有损）
+    evidence_ids: list[str]    # 保留的证据引用
+    payload_refs: list[str]    # 原文指针，可回查
+    compaction_count: int
+```
+
+- 由 `compact` 节点写；**原文不内联**，只存 `payload_refs`（呼应 §7 瘦身）。
+- 压缩后校验 `retained` 关键字段存在；缺失则回读原文或转人工。
 
 ---
 

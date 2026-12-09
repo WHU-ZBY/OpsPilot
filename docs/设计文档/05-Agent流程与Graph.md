@@ -42,14 +42,15 @@ tags:
 | --- | --- | --- | --- | --- |
 | `ingest` | 幂等去重、落 alert | alert 输入 | `incident_id`/`alert_ids` | → triage |
 | `triage` | 规则降噪 + LLM 研判，聚合 incident | alert_ids | `triage`/`status` | 噪声→END；否则→dispatcher |
-| `dispatcher` | Supervisor：决定并行调度哪些子 Agent | triage/evidence/rounds | （派发） | → 子图（fan-out） |
-| `investigate` | 子图：logs / metrics 各自取证 | query/budget | `evidence`/`degraded_sources` | → diagnose |
-| `diagnose` | 证据融合、假设排序、置信度 | evidence | `hypotheses`/`root_cause`/`confidence`/`rounds` | 不足→dispatcher；足够→plan |
-| `plan` | Playbook RAG + 方案生成 + 风险分级 | root_cause/evidence | `plan`/`risk_level` | → gate |
+| `dispatcher` | Coordinator：维护全局目标、决定并行调度哪些子 Agent | triage/evidence/rounds | （派发） | → 子图（fan-out） |
+| `investigate` | 子图：logs / metrics 各自取证，按输入输出契约回传 | query/budget/contract | `evidence`/`degraded_sources` | → compact |
+| `compact` | 上下文压缩：按 token 预算压缩历史，结构化保留关键状态，原文可回查 | 全量上下文/token_spent | `context`(摘要+保留项) | → diagnose |
+| `diagnose` | 证据融合、假设排序、置信度；必要时触发重规划 | evidence/plan_version | `hypotheses`/`root_cause`/`confidence`/`rounds`/`plan_version` | 不足→dispatcher；足够→plan |
+| `plan` | Playbook 混合检索（关键词+语义、融合重排、权限过滤）+ 方案生成 + 风险分级 | root_cause/evidence | `plan`/`risk_level` | → gate |
 | `gate` | HITL 审批（interrupt） | plan/risk_level | `approval`/`status` | L0→execute；人审→execute/reject |
 | `execute` | 幂等执行（白名单 + dry-run） | approval/plan | `execution`/`status` | → verify |
 | `verify` | 验证指标恢复，失败回滚 | execution | `verification`/`status` | 恢复→finalize；失败→rollback/escalate |
-| `finalize` | 复盘报告、沉淀 Playbook、审计 | 全部 | `status`/`audit_ref` | → END |
+| `finalize` | 复盘报告、分层记忆沉淀、审计 | 全部 | `status`/`audit_ref` | → END |
 
 ---
 
@@ -268,3 +269,54 @@ def build_graph(deps: Deps) -> "CompiledGraph":
 - 《数据与存储》：executed_store / approvals / audit 表。
 - 《Prompt 库》：各节点的 prompt 与输出 Schema。
 - 《评估与测试》：注入故障用例、图版本门禁。
+
+---
+
+## 15. 关键机制设计（对齐需求 FR-3 / 4 / 5 / 11 / 13 / 14）
+
+> 说明：上文拓扑中 `investigate → diagnose` 之间实际插入 `compact`（上下文压缩）；为保持图可读性未画进 ASCII，机制见 §15.1。
+
+### 15.1 上下文压缩（FR-13）
+
+- **触发**：每次 LLM 调用前估算 input token（系统指令 + 工具定义 + 输出预留 + 历史），接近预算即触发；阶段结束、工具输出暴增、切换模型窗口变小也触发。
+- **结构化保留**：目标 / 约束 / 数字与单位 / 否定条件 / 证据 ID 列表 / 未完成项 / 已完成副作用，写入 `state.context.retained`，**不交给自由摘要**。
+- **原文可回查**：长日志 / 工具输出只留摘要 + 指针（`payload_ref`），需要时按 ID 回读。
+- **压缩后校验**：规则校验关键字段存在；必要时用后续任务回放验证行为不变。
+- **超预算**：降级 / 转人工，附已收集证据。
+- **实现**：`compact` 纯函数节点 + 共享 `context_manager`；摘要写 `state.context`，原文不内联（呼应 State §7 瘦身）。
+
+### 15.2 动态重规划（FR-4）
+
+- **触发条件**（不是模型想改就改）：证据冲突、发现新依赖、约束冲突、工具不可用、预算/轮次临界。
+- **版本化**：每次重规划 `plan_version += 1`；保留原始目标、已确认事实、已完成产物；标记作废步骤与可复用步骤。
+- **限次 + 审计**：重规划次数设上限；每次变更写审计（触发原因、计划差异）。
+- **最小重跑**：可行时只重跑受影响子图，而非从头。
+
+### 15.3 多 Agent 编排与契约（FR-3）
+
+- **Coordinator（dispatcher）**：维护全局目标与状态、分配任务、合并结果、解决冲突、控制预算、统一审计与人工入口。
+- **子 Agent 契约**：输入（`incident_id` / `query` / `budget` / 输出 schema）、输出（`Evidence` 列表）、**失败隔离**（单路失败不阻断，标记 `degraded_sources`）。
+- **冲突**：共享证据经 reducer 合并去重（见 State §4）；执行类动作不并行。
+- **单 Agent 基线**：保留"单 Agent + 工具"实现，用同一批故障集对比成功率 / MTTR / 成本，**证明多 Agent 收益**；无收益则回退单 Agent。
+- **中心瓶颈与容错**：Coordinator 无状态化、状态落库、可恢复；中心故障 → 从 checkpoint 恢复，或降级为固定 Workflow / 人工。
+
+### 15.4 RAG 检索节点（FR-5）
+
+- **前置检索**（plan 内）：query 由 `root_cause` + 告警特征构造。
+- **链路**：关键词（tsvector/BM25）+ 语义（向量）双路召回 → 融合（RRF）→ **Rerank（Cross-Encoder 精排）** → 截断到上下文预算 → 生成方案。
+- **过滤**：按 service / 版本 / 权限在检索链路**确定性**执行。
+- **证据**：检索结果作为可引用证据（playbook 引用），纳入 grounding 校验。
+- **评估与降级**：recall@k / MRR / nDCG 单独评估；检索为空或低分 → 降级（不臆造方案）。
+
+### 15.5 失败分层定位（FR-11）
+
+- 每节点生成 span（`trace_id` 贯穿），记录输入摘要 / 输出摘要 / 耗时 / token / 错误码 / 版本。
+- **定位分层**：检索为空或证据不相关 → 检索层；工具错误/超时/格式 → 工具层；上下文与工具正常但决策错 → 模型/规划层；状态丢失或重复执行 → 运行时层。
+- **可回放**：固定输入回放，逐层替换变量（换模型 / 换检索结果 / 重放工具输出）定位。
+
+### 15.6 异步、取消与预算（FR-14）
+
+- 长任务通过队列驱动；节点内工具调用设超时；支持**协作式取消**（节点间检查取消信号）。
+- 重试 + 退避仅用于幂等 / 暂时性错误；失败消息进**死信队列**。
+- 审批挂起由独立 `sweeper` 到点升级（见 §8）。
+- token / 步数 / 时长预算在节点间检查，超限收敛（见 §7）。
