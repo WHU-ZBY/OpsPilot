@@ -153,8 +153,8 @@ sequenceDiagram
 
 | 表 | 用途 | 详见 |
 | --- | --- | --- |
-| `approvals` | 审批状态/决策/SLA | 《06》§5.1 |
-| `audit_log` | 审批审计（append-only） | 《06》§5.1 |
+| `approvals` | 审批状态/决策/SLA | 《06》§6.8 |
+| `audit_log` | 审批审计（append-only） | 《06》§6.12 |
 
 ### 6.2 核心数据结构
 `ApprovalDecision{action: approve|edit|reject, edits?, by, ts}`。
@@ -163,8 +163,9 @@ sequenceDiagram
 
 | 字段/枚举 | 取值 | 说明 |
 | --- | --- | --- |
-| risk_level | L0 / L1 / L2 | 风险级 |
-| approval.status | pending/approved/edited/rejected/escalated | 审批状态 |
+| risk_level | L0 / L1 / L2 | 风险级（可升不可降） |
+| approval.status | pending/approved/edited/rejected/escalated/expired | 审批状态 |
+| approval.decision | approve/edit/reject | 决策动作（与 status 解耦） |
 
 ## 7 详细设计
 
@@ -188,17 +189,18 @@ sequenceDiagram
 
 ### 7.3 核心算法
 - **风险分级**：规则映射 action_type/影响面；**只升不降**覆写。
-- **编辑重校验**：对编辑后 plan 重新 Pydantic 校验 + 重分级，再回 gate。
-- **并发审批**：乐观锁（version），后到者需刷新。
+- **编辑重校验**：对编辑后 plan 重新 Pydantic 校验 + 重分级，再回 gate；若重分级升高（L1→L2）须具备更高审批权者二次审批。
+- **并发审批 / resume 幂等**：乐观锁（version）——resume 前 `UPDATE approvals SET status=?,version=version+1 WHERE id=? AND status='pending' AND version=?` 抢锁，成功才发 `Command(resume)`；双击/重复 resume 只生效一次，执行侧仍靠幂等键兜底。
+- **resume 语义**：LangGraph resume 会使被挂起节点从头重跑，`gate` 在 `interrupt()` 前必须无副作用（详见《04》§3.7）。
 
 ## 8 非功能性设计
 
 ### 8.1 性能
-挂起不占 worker；sweeper 周期扫描（ZSET/next_check_at）。
+挂起不占 worker；sweeper 周期扫描。SLA 唯一真相为 DB `approvals.next_check_at`；Redis `approvals:delay` 仅作可重建调度缓存（丢失后由 DB 重建）。
 ### 8.2 可靠性
-SLA 超时必升级/取消，不无限挂起；恢复幂等。
+SLA 超时必升级/取消，不无限挂起；恢复幂等。单实例 sweeper；多实例用 `SELECT … FOR UPDATE SKIP LOCKED` 抢占 + 幂等 resume。审批挂起期间事故被取消/自愈时，sweeper 以 reject/expire 收尾并 resume 图。
 ### 8.3 安全
-RBAC：谁批 L1/L2；审计 append-only 不可篡改。
+RBAC：谁批 L1/L2；SoD（申请人≠审批人）；L2 建议再认证，break-glass 走审计+事后复核。审计 append-only（MVP：DB 角色无 UPDATE/DELETE + 触发器拒改；哈希链/WORM 列未来）。
 ### 8.4 日志
 记录决策人、动作、编辑 diff、时间、trace_id。
 
@@ -222,4 +224,6 @@ sweeper 扫描周期、SLA 阈值（按风险级）、审批角色映射。
 - 审计：决策不可篡改可追溯。
 
 ## 12 附录
-（审批角色矩阵、SLA 策略配置）
+- **审批角色矩阵**：L1→on-call；L2→TL/owner。edit 导致重分级升高时按更高风险级要求审批人。
+- **SLA 策略**：L1 超时→升级至 L2 审批人；L2 超时→escalate/expire。
+- **已知边界**：独立 SoD/权限服务、多实例 sweeper 抢占、哈希链审计为后续增强；MVP 以单实例 + DB 约束实现。

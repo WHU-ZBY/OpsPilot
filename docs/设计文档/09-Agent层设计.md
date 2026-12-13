@@ -2,7 +2,7 @@
 title: OpsPilot Agent 层设计
 module: Agent 层（调查子 Agent + 诊断 + 规划 + 上下文 + 记忆）
 doc_id: OPSPILOT-MOD-09
-version: v0.1
+version: v0.2
 date: 2026-12-13
 owner: zby
 status: 草案(内部)
@@ -18,6 +18,7 @@ tags: [opspilot/agent, project/aiops]
 | 版本 | 日期 | 修订人 | 修订内容 |
 | --- | --- | --- | --- |
 | v0.1 | 2026-12-13 | zby | 初稿（按模块设计模板重构） |
+| v0.2 | 2026-12-13 | zby | 4.2 明确子 Agent 出口为「本路证据足够/步数·预算尽」，补两层充分性判据 |
 
 ## 1 引言
 
@@ -101,13 +102,26 @@ flowchart LR
 
 ```mermaid
 flowchart TB
-  A["构造查询"] --> B["调只读工具"]
+  A["构造/改写查询"] --> B["调只读工具"]
   B --> C["观察结果"]
-  C --> D["提取 Evidence"]
-  D --> E{"足够/预算尽?"}
-  E -- 否 --> A
+  C --> D["提取 Evidence（去重）"]
+  D --> E{"本路证据足够?"}
   E -- 是 --> F["输出 Evidence[]"]
+  E -- 否 --> G{"步数/预算尽?"}
+  G -- 否 --> A
+  G -- 是 --> H["输出部分 Evidence（标注未充分）"]
 ```
+
+**两层"充分性"判断**，不要混为一谈：
+
+| 层级 | 判断者 | 判据 | 出口 |
+| --- | --- | --- | --- |
+| 本路证据是否足够 | 子 Agent（本图） | ① 覆盖子问题关键维度（时间窗/影响面/错误签名/变更）；② 边际收益≈0（连续若干次查询去重后无新增 Evidence） | 足够→输出；不足且步数/预算未尽→继续；尽→输出部分+标注 |
+| 整体是否调查充分 | Diagnoser（04 §3.6） | 整体 `confidence≥阈值`、无关键证据缺口、`rounds<3` 且总预算足 | 充分→出方案；不足→再发一轮取证；闸尽→escalated 附证据 |
+
+- **本路足够**是"早停"信号，避免为耗尽预算而空转；预算/步数只是兜底，不是唯一依据。
+- **步数上限**（`max_steps`）与单路预算（如 8000 token）同为硬闸，防止工具循环发散。
+- "调查充分"（是否再来一轮）由 Diagnoser 基于**汇合后**的证据集判定，子 Agent 不掌握全局。
 
 ### 4.3 时序图（诊断→规划）
 
@@ -148,8 +162,8 @@ sequenceDiagram
 
 | 表 | 用途 | 详见 |
 | --- | --- | --- |
-| `evidence`/`hypotheses`/`plans` | 证据/假设/方案 | 《06》§5.1 |
-| `memory` | 长期记忆 | 《06》§5.1 |
+| `evidence`/`hypotheses`/`plans` | 证据/假设/方案 | 《06》§6.4–6.6 |
+| `memory` | 长期记忆 | 《06》§6.11 |
 
 ### 6.2 核心数据结构
 `Evidence` / `ContextState`（见《04》A.5）；`ActionPlan`（结构化）。
@@ -209,7 +223,7 @@ sequenceDiagram
 | 方案解析失败 | 结构化失败 | 兜底链→转人工 | ERR_PLAN |
 
 ## 10 部署与配置
-依赖工具层与检索服务；预算/阈值（confidence、rounds、max token）可配置。
+依赖工具层与检索服务；预算/阈值（confidence、rounds、max token、max_steps）可配置。
 
 ## 11 测试要点
 - 取证：两路并行合并去重、单路失败降级。

@@ -2,7 +2,7 @@
 title: OpsPilot Agent 运行时设计（State + Graph）
 module: Agent 运行时（State + Graph）
 doc_id: OPSPILOT-RUNTIME
-version: v0.1
+version: v0.2
 date: 2026-12-13
 owner: zby
 status: 草案(内部)
@@ -18,6 +18,7 @@ tags: [opspilot/runtime, opspilot/state, opspilot/graph, langgraph, project/aiop
 | 版本 | 日期 | 修订人 | 修订内容 |
 | --- | --- | --- | --- |
 | v0.1 | 2026-12-13 | zby | 合并 04-State 与 05-Graph，层级化重排 |
+| v0.2 | 2026-12-13 | zby | 补充 State 分区图、图拓扑、子图、HITL 时序、幂等执行流程图；统一「预算/轮次尽 → escalated」 |
 
 ## 1 引言
 
@@ -67,6 +68,43 @@ class IncidentState(TypedDict, total=False):
     execution: ExecutionResult | None; verification: VerificationResult | None
     status: Literal["triage","investigating","diagnosed","awaiting_approval","executing","verifying","done","escalated","failed"]
     errors: Annotated[list[NodeError], operator.add]; audit_ref: str | None
+```
+
+**图 2-1　State 字段分区（按写入阶段）**
+
+```mermaid
+flowchart TB
+  subgraph CORE["标识 / 流程控制"]
+    direction LR
+    C1["incident_id · thread_id"]
+    C2["alert_ids · state_version · status"]
+  end
+  subgraph TRI["triage 产物"]
+    T1["triage: TriageResult"]
+  end
+  subgraph INV["investigating 产物（reducer 合并）"]
+    direction LR
+    V1["evidence[] · investigation_rounds"]
+    V2["token_spent · degraded_sources"]
+  end
+  subgraph DIAG["diagnose 产物"]
+    direction LR
+    D1["hypotheses[] · root_cause · confidence"]
+    D2["plan_version"]
+  end
+  subgraph CTX["上下文"]
+    X1["context: ContextState · memory_refs"]
+  end
+  subgraph PLAN["方案 / 审批"]
+    P1["plan · risk_level · approval"]
+  end
+  subgraph EXE["执行 / 验证"]
+    E1["execution · verification"]
+  end
+  subgraph COM["公共"]
+    M1["errors[] · audit_ref"]
+  end
+  C2 --> T1 --> V1 --> D1 --> X1 --> P1 --> E1
 ```
 
 ### 2.3 字段职责表
@@ -127,7 +165,7 @@ attempt 确定性派生，副作用前固定；加字段给默认、state_versio
 | dispatcher | Coordinator 调度 | → 子图 |
 | investigate | 子图取证 | → compact |
 | compact | 上下文压缩 | → diagnose |
-| diagnose | 融合/置信度/重规划 | 不足→dispatcher；足→plan |
+| diagnose | 融合/置信度/重规划 | 不足→dispatcher；足→plan；尽→escalated |
 | plan | 混合检索+方案+分级 | → gate |
 | gate | HITL 审批 | L0→execute；人审 |
 | execute | 幂等执行 | → verify |
@@ -136,16 +174,37 @@ attempt 确定性派生，副作用前固定；加字段给默认、state_versio
 
 ### 3.3 图拓扑（含 compact）
 
-```text
-START → ingest ─(噪声)→ END
-              └→ triage → dispatcher ─fan-out→ investigate(logs/metrics) ─merge→ compact → diagnose
-diagnose ─(不足<3轮&预算足)→ dispatcher ; (足够/预算尽)→ plan → gate
-gate ─L0→ execute ; L1/L2 interrupt → approve→execute / reject→finalize
-execute → verify ─恢复→ finalize→END ; 失败→rollback→escalate
+```mermaid
+flowchart TD
+  S0([START]) --> ING[ingest]
+  ING -->|噪声| EO([END])
+  ING -->|有效| TRI[triage]
+  TRI --> DIS[dispatcher]
+  DIS -->|Send fan-out| IL["investigate(logs)"]
+  DIS -->|Send fan-out| IM["investigate(metrics)"]
+  IL --> MRG[[merge]]
+  IM --> MRG
+  MRG --> CMP[compact]
+  CMP --> DIA[diagnose]
+  DIA -->|不足 且 轮次<3 且 预算足| DIS
+  DIA -->|置信足够| PLN[plan]
+  DIA -->|轮次/预算尽| ESC([escalated])
+  PLN --> GATE[gate]
+  GATE -->|L0| EXE[execute]
+  GATE -->|L1/L2| APR{{interrupt 审批}}
+  APR -->|approve| EXE
+  APR -->|reject| FIN[finalize]
+  EXE --> VER[verify]
+  VER -->|恢复| FIN
+  VER -->|失败| RB[rollback]
+  RB --> ESC
+  FIN --> FEND([END])
 ```
 
+**图 3-1　顶层图拓扑**：ingest→triage→dispatcher 并行取证→compact→diagnose；诊断不足回探（<3 轮且预算足），置信足够出方案，轮次/预算尽转人工。
+
 ### 3.4 条件路由
-triage 噪声→END；diagnose 置信/预算/轮次→plan 或回 dispatcher；gate L0/approve/reject；verify 恢复/回滚。
+triage 噪声→END；diagnose 不足且未达闸→回 dispatcher，置信足够→plan，轮次/预算尽→escalated；gate L0→execute，approve→execute，reject→finalize；verify 恢复→finalize，失败→rollback→escalated。
 
 ### 3.5 调查子图（Coordinator + 并行 fan-out）
 
@@ -156,22 +215,81 @@ def dispatch(state):
     return [Send("investigate", {**base, "source": s, "budget": 8000}) for s in ("logs","metrics")]
 ```
 
+**图 3-2　调查子图内部（ReAct + 失败隔离）**
+
+```mermaid
+flowchart TD
+  IN0["dispatcher 构造子图输入 {query, budget}"] --> P["规划下一步（ReAct）"]
+  P --> T["调用只读工具"]
+  T -->|成功| O["观察结果 / 更新 scratchpad"]
+  T -->|异常/超时| D["标记 degraded_source"]
+  O --> Q{"预算未尽且证据不足?"}
+  Q -->|是| P
+  Q -->|否| OUT["产出 Evidence[]"]
+  D --> OUT2["产出空 Evidence + degraded"]
+  OUT --> RET["回父图，经 merge_evidence 合并"]
+  OUT2 --> RET
+```
+
 ### 3.6 有界调查循环
 三闸：rounds≥3 / token≥预算 / confidence≥阈值；否则 escalate 附证据。
 
 ### 3.7 HITL：interrupt / resume
 
 ```python
-from langgraph.types import interrupt
+from langgraph.types import Command, interrupt
+
 def gate(state):
+    # 不变量：interrupt() 之前不得有副作用（resume 会从节点开头重跑这段）
     if state["risk_level"] == "L0":
         return {"approval": ApprovalDecision(auto=True), "status": "executing"}
-    return {"approval": ApprovalDecision(**interrupt({"plan": state["plan"], "risk": state["risk_level"]})), "status": "executing"}
+    decision = ApprovalDecision(**interrupt(
+        {"plan": state["plan"], "risk": state["risk_level"]},
+        response_schema=ApprovalDecision,   # 需 langgraph>=1.2.12
+    ))
+    return {"approval": decision, "status": _next_status(decision.action)}
 ```
-interrupt 挂起落 checkpoint；`Command(resume=...)` 恢复（从挂起点继续）；SLA 由 sweeper 到点升级。interrupt-resume vs crash-recovery 区分，execute 必须幂等。
+条件边按 `approval.action` 路由：`approve`→execute；`edit`→apply_edit(重校验+重分级)→gate（回环）；`reject`→finalize(rejected)；`escalate`→finalize(escalated)。
+
+**resume 语义（重要）**：`Command(resume=...)` 会让被挂起节点**从头重跑**，`interrupt()` 之前的代码会再执行一次——所以 `gate` 在 `interrupt()` 前必须无副作用，审计/SSE 推送放在 resume 之后。同一 thread 的重复 resume（双击）须先经 approvals 条件更新抢锁（《11》§7.3）保证只生效一次；`execute` 仍靠幂等键兜底。
+
+**图 3-3　HITL 审批时序（interrupt / resume）**
+
+```mermaid
+sequenceDiagram
+  participant P as Planner/Graph
+  participant G as Gate
+  participant CP as Checkpointer(Postgres)
+  participant API as 审批台(FastAPI)
+  participant SRE as SRE / on-call
+  P->>G: plan + risk_level(L1/L2)
+  G->>G: interrupt(payload)
+  G->>CP: 落 checkpoint（挂起）
+  Note over CP: thread 冻结，等待 resume
+  API->>CP: 查询待审批（approvals.next_check_at）
+  SRE->>API: approve / edit / reject
+  API->>G: Command(resume=decision)
+  G->>CP: 加载 checkpoint，从挂起点继续
+  G-->>P: 返回 ApprovalDecision
+  Note over G,CP: 超时由 sweeper 扫描升级/取消
+```
 
 ### 3.8 幂等执行节点
 attempt 来自确定性 state；key=incident+action+attempt；查 executed_store→dry-run→执行→记录。
+
+**图 3-4　幂等执行流程**
+
+```mermaid
+flowchart TD
+  S["execute(action, attempt)"] --> K["key = incident+action+attempt"]
+  K --> C{"executed_store 命中?"}
+  C -->|是| R["复用既有 result（幂等返回）"]
+  C -->|否| DR["dry-run 校验（参数/权限/影响面）"]
+  DR -->|不通过| RJ["拒绝 → 转人工 / escalate"]
+  DR -->|通过| EX["沙箱内执行（白名单）"]
+  EX --> REC["记录 executed_store + 审计"]
+  REC --> V["→ verify"]
+```
 
 ### 3.9 降级与错误路由
 工具异常→degraded 继续；结构化失败→转人工；关键失败→failed→finalize/escalate；禁止裸 except。
