@@ -1,126 +1,225 @@
 ---
 title: OpsPilot HITL 审批与风险策略设计
+module: HITL 审批与风险策略（Gate/Policy/Sweeper）
+doc_id: OPSPILOT-MOD-11
 version: v0.1
-status: 草案（待评审）
 date: 2026-12-13
-tags:
-  - opspilot/hitl
-  - opspilot/审批
-  - project/aiops
+owner: zby
+status: 草案(内部)
+tags: [opspilot/hitl, opspilot/审批, project/aiops]
 ---
 
 # OpsPilot HITL 审批与风险策略设计
 
-> [!abstract] 边界
-> 覆盖**风险分级（L0/L1/L2）+ interrupt/resume 审批 + approve/edit/reject + 编辑重校验 + SLA 超时升级 + 审批 RBAC/审计**。
-> 流程/路由见《04-Agent 运行时》Graph（HITL、条件路由）；工具执行门控见《07》；审批/审计表见《06》。
+> 覆盖风险分级（L0/L1/L2）、interrupt/resume 审批、approve/edit/reject、编辑重校验、SLA 超时升级、审批 RBAC/审计。图流程见《04-Agent 运行时》Graph·HITL；执行门控见《07》；表见《06》。
 
----
+## 修订记录
 
-## 1. 设计原则
-
-1. **风险分级门控**：低风险自动化、高风险必人审（ITIL 变更思想）。
-2. **人审一等公民**：审批是**持久化挂起**（checkpoint + interrupt），不是阻塞线程。
-3. **最小必要批准**：批的是"具体方案"，不是"一次性授权未来所有动作"。
-4. **编辑后重校验**：人改方案 → 重新 schema 校验 + 风险重分级，再执行。
-5. **可审计**：决策、审批人、编辑内容全留痕。
-
----
-
-## 2. 参考与对标
-
-| 参考 | 借鉴点 |
-| --- | --- |
-| 生产故障自愈的 **Human-in-the-Loop：高危止血动作交互式审批** | 高危动作强制人工、交互式审批 |
-| **Governance by Construction**（策略在结构检查点拦截：Intent Guard、审批门） | 在流程"检查点"处强制策略，而非靠 prompt |
-| **ITIL 变更管理**（按风险/影响分级审批） | L0/L1/L2 风险分级与审批路径 |
-
----
-
-## 3. 风险分级
-
-| 级别 | 含义 | 示例 | 审批 |
+| 版本 | 日期 | 修订人 | 修订内容 |
 | --- | --- | --- | --- |
-| **L0** | 只读/无副作用 | 查询、诊断、报表 | 自动执行 |
-| **L1** | 可逆、低风险动作 | 重启单实例、扩容、清缓存 | 人工审批（可并行 approve） |
-| **L2** | 高危/影响面大 | 回滚、配置变更、批量操作 | 强制人工审批 + dry-run + 双人/更高权限（可按需） |
+| v0.1 | 2026-12-13 | zby | 初稿（按模块设计模板重构） |
 
-- 分级由 Planner + Policy 依据 `action_type/影响面/历史` 自动判定；**程序侧可覆写为更高级别**（只能升，不能降）。
+## 1 引言
 
----
+### 1.1 编写目的
+面向开发/值班/负责人，定义"高风险动作必须人审"的分级与审批机制，保证故障自愈安全可控、可审计。
 
-## 4. 审批流程（interrupt / resume）
+### 1.2 项目背景
+自动处置一旦误操作代价高；审批是把"自动化"收敛到"可控自动化"的关键闸门（ITIL 变更思想）。
 
-```text
-plan → gate:
-  L0            → 直接 execute
-  L1/L2         → interrupt(展示 plan + 证据 + 风险级) 挂起，state 落 checkpoint
-审批台: approve / edit / reject
-  approve       → Command(resume=approve) → execute
-  edit          → 人改方案 → 重新校验(schema+风险重分级) → 再次 gate（可再 approve）
-  reject        → finalize(rejected) + 审计
+### 1.3 术语与缩略语
+
+| 术语 | 说明 |
+| --- | --- |
+| HITL | Human-in-the-loop 人工介入 |
+| interrupt/resume | 图挂起/恢复 |
+| L0/L1/L2 | 风险分级 |
+| SLA 升级 | 审批超时自动升级 |
+
+### 1.4 参考资料
+- 《04-Agent 运行时》Graph·HITL、条件路由
+- 《07-模型与工具层》执行门控；《06》approvals/audit_log
+- 生产故障自愈 HITL 高危止血审批；Governance by Construction；ITIL 4 变更管理
+
+## 2 模块概述
+
+### 2.1 功能描述
+对处置方案做风险分级；L0 自动执行，L1/L2 挂起等人工 approve/edit/reject；编辑后重校验；SLA 超时升级。
+
+### 2.2 设计目标
+
+| 类别 | 目标 |
+| --- | --- |
+| 功能 | 完成 FR-6：分级 + 审批 + 编辑重校验 + SLA |
+| 性能 | 挂起不阻塞 worker；审批台账实时推送 |
+| 质量 | 决策可审计、不可篡改；高风险远必人审 |
+
+### 2.3 设计约束
+挂起基于 checkpoint；单租户 MVP；审批通过方可执行但仍受 Guard 约束。
+
+## 3 模块架构
+
+### 3.1 在系统中的位置
+见《04》Graph：`gate` 节点（interrupt）+ 独立 `sweeper`（SLA）+ 审批台（API/SSE）。
+
+### 3.2 内部结构
+
+```mermaid
+flowchart LR
+  PL["Planner"] --> G["Gate(interrupt)"]
+  G -->|L0| EX["Execute"]
+  G -->|L1/L2| AP["审批台"]
+  AP -->|approve/edit/reject| G
+  SW["Sweeper"] -->|SLA 到点| G
+  AP --> DB[("approvals/audit_log")]
 ```
 
-- **挂起不阻塞**：worker 释放；恢复从挂起点继续（已完成节点不重跑）。
-- **决策记录**：`approvals` 表写决策人、时间、编辑 diff（06 §5.1）。
+### 3.3 依赖关系
 
----
-
-## 5. 审批台与 SSE
-
-- 展示：方案、风险级、证据链引用、dry-run 结果（若有）。
-- 操作：approve / edit / reject；编辑后前端提示"将重新校验风险"。
-- 交互：FastAPI 端点触发 `Command(resume=…)`；SSE 推送审批状态与推理过程（《04-Agent 运行时》Graph·HITL）。
-
----
-
-## 6. SLA 超时升级
-
-- `approvals.sla_deadline` + `next_check_at`；独立 `sweeper` 扫描到点（06 §6 ZSET）。
-- 到点策略：**升级**（更高权限/值班负责人）或 **超时自动取消**（按风险级配置）。
-- 升级与取消均写审计；绝不无限挂起。
-
----
-
-## 7. 权限与审计
-
-- **RBAC**：谁能批 L1、谁能批 L2（角色/值班）；编辑权限与批准权限可分离。
-- **审计**：审批主体、动作、参数摘要、编辑差异、时间、trace_id 全落 `audit_log`（append-only，06 §5）。
-- **不可篡改**：审计表只追加，不允许 update/delete。
-
----
-
-## 8. 与执行衔接
-
-- approve 后交 `Executor`（07 §6）：再走**白名单校验 + dry-run（L2）+ 幂等键**后执行。
-- 审批"批准"≠跳过执行门控：意图批准后仍受程序侧 Guard 约束。
-
----
-
-## 9. 失败与边界
-
-| 情况 | 处理 |
+| 依赖方 / 被依赖 | 说明 |
 | --- | --- |
-| reject | `finalize(rejected)`，保留证据与审计 |
-| edit 后校验失败 | 打回审批台，提示原因 |
-| SLA 超时 | 升级 / 取消（按策略） |
-| 并发审批冲突 | 乐观锁（版本号），后到者需刷新 |
+| checkpoint | 挂起/恢复 |
+| sweeper | SLA 调度 |
+| Postgres | 审批/审计 |
+| 执行器《07》 | 审批通过后执行 |
 
----
+## 4 功能设计
 
-## 10. 与其它文档边界
+### 4.1 功能清单
 
-| 本文定义 | 下游/上游 |
+| 功能编号 | 功能名称 | 功能描述 | 优先级 | 对应需求 |
+| --- | --- | --- | --- | --- |
+| F-01 | 风险分级 | 自动判 L0/L1/L2（可升不可降） | 高 | FR-6 |
+| F-02 | 审批挂起/恢复 | interrupt/resume | 高 | FR-6 |
+| F-03 | 审批操作 | approve/edit/reject | 高 | FR-6 |
+| F-04 | 编辑重校验 | 改方案→schema+重分级→再 gate | 高 | FR-6 |
+| F-05 | SLA 升级 | 超时升级/取消 | 中 | FR-6 |
+| F-06 | 权限与审计 | RBAC + append-only 审计 | 高 | FR-10 |
+
+### 4.2 业务流程
+
+```mermaid
+flowchart TB
+  A["plan 生成"] --> B{"risk=L0?"}
+  B -- 是 --> X["execute 自动"]
+  B -- 否 --> C["interrupt 挂起"]
+  C --> D{"人工决策"}
+  D -- approve --> X
+  D -- edit --> E["重校验+重分级"] --> C
+  D -- reject --> F["finalize(rejected)"]
+  C -.SLA 超时.-> G["升级/取消"]
+```
+
+### 4.3 状态/时序图
+
+```mermaid
+sequenceDiagram
+  participant G as Gate
+  participant P as Postgres
+  participant U as 审批台
+  participant E as Executor
+  G->>P: 保存挂起(state)
+  U->>P: 拉取待审
+  U->>G: Command(resume=approve/edit/reject)
+  alt approve
+    G->>E: 执行
+  else edit
+    G->>G: 重校验+重分级
+  else reject
+    G->>G: finalize(rejected)
+  end
+```
+
+## 5 接口设计
+
+> 细节见《接口文档》。
+
+### 5.1 对外接口（清单）
+
+| 接口 | 职责 | 详见 |
+| --- | --- | --- |
+| 审批列表/详情（REST） | 展示待审 | 《接口文档》 |
+| 审批决策（REST）/ SSE | approve/edit/reject + 推送 | 《接口文档》 |
+
+### 5.2 内部接口
+`Command(resume=decision)` 恢复图；sweeper → `resume=escalate`。
+
+### 5.3 依赖的外部接口
+身份/RBAC 服务（未来）；checkpoint。
+
+## 6 数据设计
+
+### 6.1 涉及数据表
+
+| 表 | 用途 | 详见 |
+| --- | --- | --- |
+| `approvals` | 审批状态/决策/SLA | 《06》§5.1 |
+| `audit_log` | 审批审计（append-only） | 《06》§5.1 |
+
+### 6.2 核心数据结构
+`ApprovalDecision{action: approve|edit|reject, edits?, by, ts}`。
+
+### 6.3 数据字典 / 枚举
+
+| 字段/枚举 | 取值 | 说明 |
+| --- | --- | --- |
+| risk_level | L0 / L1 / L2 | 风险级 |
+| approval.status | pending/approved/edited/rejected/escalated | 审批状态 |
+
+## 7 详细设计
+
+### 7.1 类/组件职责
+
+| 组件 | 职责 |
 | --- | --- |
-| 风险分级、审批流、SLA、RBAC/审计 | —（本文） |
-| 图节点/路由/HITL 机制 | 《04-Agent 运行时》 |
-| 执行门控/沙箱/幂等 | 《07-模型与工具层》 |
-| approvals / audit_log 表 | 《06-数据与存储》 |
+| Gate | interrupt 挂起与恢复 |
+| Policy | 风险分级（可升不降） |
+| ApprovalService | 审批操作与重校验 |
+| Sweeper | SLA 扫描升级 |
 
----
+### 7.2 关键函数
 
-## 11. 参考清单
+| 函数 | 功能 | 输入 | 返回 | 处理逻辑 | 异常 |
+| --- | --- | --- | --- | --- | --- |
+| `gate` | 挂起/恢复 | state | approval | L0 直放，否则 interrupt | — |
+| `classify` | 风险分级 | plan | risk | 规则+覆写(升) | — |
+| `apply_edit` | 编辑重校验 | plan,edits | plan | schema+重分级 | 校验失败→打回 |
+| `sla_scan` | SLA 扫描 | — | escalations | next_check_at 到点 | — |
 
-- 生产故障自愈 HITL：高危止血动作交互式审批机制。
-- Governance by Construction：策略在结构检查点（Intent Guard / 审批门）强制。
-- ITIL 4 变更管理：基于风险/影响的变更审批。
+### 7.3 核心算法
+- **风险分级**：规则映射 action_type/影响面；**只升不降**覆写。
+- **编辑重校验**：对编辑后 plan 重新 Pydantic 校验 + 重分级，再回 gate。
+- **并发审批**：乐观锁（version），后到者需刷新。
+
+## 8 非功能性设计
+
+### 8.1 性能
+挂起不占 worker；sweeper 周期扫描（ZSET/next_check_at）。
+### 8.2 可靠性
+SLA 超时必升级/取消，不无限挂起；恢复幂等。
+### 8.3 安全
+RBAC：谁批 L1/L2；审计 append-only 不可篡改。
+### 8.4 日志
+记录决策人、动作、编辑 diff、时间、trace_id。
+
+## 9 异常处理设计
+
+| 异常场景 | 触发条件 | 处理策略 | 错误码 |
+| --- | --- | --- | --- |
+| reject | 人工拒绝 | finalize(rejected) + 审计 | INFO_REJECT |
+| 编辑校验失败 | schema/分级失败 | 打回审批台 | ERR_EDIT |
+| SLA 超时 | 到点未决 | 升级/取消 | WARN_SLA |
+| 并发冲突 | 版本落后 | 要求刷新 | ERR_CONFLICT |
+
+## 10 部署与配置
+sweeper 扫描周期、SLA 阈值（按风险级）、审批角色映射。
+
+## 11 测试要点
+- 分级：L0 直执行、L1/L2 挂起。
+- 编辑：重校验/重分级生效。
+- SLA：超时升级/取消。
+- 并发：乐观锁生效。
+- 审计：决策不可篡改可追溯。
+
+## 12 附录
+（审批角色矩阵、SLA 策略配置）
