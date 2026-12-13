@@ -12,7 +12,7 @@ tags:
 
 > [!abstract] 边界
 > Playbook / 历史 incident 的检索增强：**切分 → 双路召回 → RRF 融合 → Rerank → 权限/版本过滤 → 引用 → 评估 → 动态更新 → 冲突解决**。
-> 表结构与索引（pgvector/tsvector）见《06-数据与存储》；工具挂载与门控见《07》；证据模型见《04-State》。
+> 表结构与索引（pgvector/tsvector）见《06-数据与存储》；工具挂载与门控见《07》；证据模型见《04-Agent 运行时》。
 
 ---
 
@@ -84,7 +84,7 @@ tags:
 ## 8. 引用与 grounding
 
 - 检索命中的 chunk 作为 `Evidence`（`source_type=playbook`，`source_ref=doc/chunk`）。
-- 方案/根因引用时，进入**引用校验**（04 §5）：引用的证据必须真实存在于本次检索集合。
+- 方案/根因引用时，进入**引用校验**（《04-Agent 运行时》State·Evidence）：引用的证据必须真实存在于本次检索集合。
 
 ---
 
@@ -102,7 +102,7 @@ tags:
 | 切分/检索/融合/Rerank/评估/更新/冲突 | —（本文） |
 | 表结构、pgvector/tsvector 索引 | 《06-数据与存储》 |
 | 检索工具门控/超时 | 《07-模型与工具层》 |
-| Evidence 与引用校验 | 《04-State》 |
+| Evidence 与引用校验 | 《04-Agent 运行时》 |
 | 检索评估门禁 | 《测试文档：评估与测试》 |
 
 ---

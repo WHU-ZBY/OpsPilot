@@ -12,7 +12,7 @@ tags:
 
 > [!abstract] 边界
 > 覆盖**调查子 Agent（logs/metrics）+ 诊断 Agent + 规划 Agent + 上下文管理 + 记忆策略**。
-> 图节点/路由/循环/HITL 的**流程**见《05-Agent 流程与 Graph》；State 字段见《04-State》；RAG 算法见《10-RAG》；审批分级见《11-HITL》。
+> 图节点/路由/循环/HITL 的**流程**见《04-Agent 运行时》；State 字段见《04-Agent 运行时》；RAG 算法见《10-RAG》；审批分级见《11-HITL》。
 
 ---
 
@@ -39,8 +39,8 @@ tags:
 
 ## 3. 结构总览
 
-- **Coordinator（dispatcher）**负责调度与合并（见 05）；本层描述各 Agent **内部逻辑**。
-- 调查：`logs` / `metrics` 子 Agent 并行（05 §6）；诊断、规划为主链节点。
+- **Coordinator（dispatcher）**负责调度与合并（见《04-Agent 运行时》）；本层描述各 Agent **内部逻辑**。
+- 调查：`logs` / `metrics` 子 Agent 并行（《04-Agent 运行时》Graph·调查子图）；诊断、规划为主链节点。
 
 ---
 
@@ -48,8 +48,8 @@ tags:
 
 - **契约**：输入 `{incident_id, source, query, budget, output_schema=Evidence[]}`；输出 `Evidence` 列表。
 - **内部循环**：构造查询 → 调只读工具 → 观察结果 → 提取 `Evidence` → （足够/预算尽）输出。
-- **证据产出**：`Evidence`（见 04 §5），原文进 `payload_ref`，不内联。
-- **失败隔离**：超时/失败 → 空证据 + `degraded_sources`（05 §10），不阻断主链。
+- **证据产出**：`Evidence`（见《04-Agent 运行时》State·Evidence），原文进 `payload_ref`，不内联。
+- **失败隔离**：超时/失败 → 空证据 + `degraded_sources`（《04-Agent 运行时》Graph·降级路由），不阻断主链。
 - **单 Agent 基线**：同一工具集下用"单 Agent 调查"作对照实现（见 §9）。
 
 ---
@@ -57,9 +57,9 @@ tags:
 ## 5. 诊断 Agent（Diagnoser）
 
 - **融合**：多路 evidence → 假设生成与排序 → `confidence`。
-- **grounding / 引用校验**：结论引用的 `evidence_id` 必须在该 incident 的 `evidence` 集合真实存在，否则拒绝（04 §5）。
-- **有界补充调查**：`confidence < 阈值` 且 `rounds < 3` 且预算足 → 回 Coordinator（05 §7）；否则转人工。
-- **动态重规划**：`plan_version += 1`；触发条件（证据冲突 / 新依赖 / 约束冲突 / 工具不可用 / 预算临界）；保留已完成产物、作废步骤留痕（05 §15.2）。
+- **grounding / 引用校验**：结论引用的 `evidence_id` 必须在该 incident 的 `evidence` 集合真实存在，否则拒绝（《04-Agent 运行时》State·Evidence）。
+- **有界补充调查**：`confidence < 阈值` 且 `rounds < 3` 且预算足 → 回 Coordinator（《04-Agent 运行时》Graph·有界循环）；否则转人工。
+- **动态重规划**：`plan_version += 1`；触发条件（证据冲突 / 新依赖 / 约束冲突 / 工具不可用 / 预算临界）；保留已完成产物、作废步骤留痕（《04-Agent 运行时》Graph·重规划）。
 
 ---
 
@@ -74,10 +74,10 @@ tags:
 ## 7. 上下文管理（Context Manager）
 
 - **触发**：LLM 调用前 token 接近预算 / 阶段结束 / 工具输出暴增 / 切换模型窗口。
-- **结构化保留**：目标/约束/否定条件/证据 ID/未完成项写入 `context.retained`（04 §5.1）。
+- **结构化保留**：目标/约束/否定条件/证据 ID/未完成项写入 `context.retained`（《04-Agent 运行时》State·ContextState）。
 - **原文可回查**：只留摘要 + `payload_ref`。
 - **压缩后校验**：规则校验关键字段存在；必要时回放验证。
-- **参考**：LLM 式摘要**有损**，故以"结构化保留 + 原文回查"兜底（见 05 §15.1）。
+- **参考**：LLM 式摘要**有损**，故以"结构化保留 + 原文回查"兜底（见《04-Agent 运行时》Graph·上下文压缩）。
 
 ---
 
@@ -85,7 +85,7 @@ tags:
 
 | 层 | 内容 | 存储 |
 | --- | --- | --- |
-| 短期 | 当前任务状态/证据/计划 | State（04）+ checkpoint |
+| 短期 | 当前任务状态/证据/计划 | State（《04-Agent 运行时》）+ checkpoint |
 | 长期 | 历史 incident 案例、Playbook、偏好 | `memory` / `playbooks`（06） |
 
 - 写入受控：带**来源/置信度/过期**，不把模型猜测写成事实；按需检索；可删除。
@@ -96,13 +96,13 @@ tags:
 
 - **默认**：单 Agent + 工具 + 状态机 可覆盖多数场景（链路短、上下文一致）。
 - **多 Agent 收益**：并行取证降 MTTR、按域隔离工具/权限。
-- **基线对照**：保留单 Agent 实现，用同一批故障集对比 **成功率 / MTTR / 成本**；无收益则回退单 Agent（05 §15.3）。
+- **基线对照**：保留单 Agent 实现，用同一批故障集对比 **成功率 / MTTR / 成本**；无收益则回退单 Agent（《04-Agent 运行时》Graph·多Agent）。
 
 ---
 
 ## 10. 失败与降级
 
-- 工具失败 → `degraded`，缺失该路证据继续（05 §10）。
+- 工具失败 → `degraded`，缺失该路证据继续（《04-Agent 运行时》Graph·降级路由）。
 - 结构化输出失败 → 兜底链 → 转人工（07 §4）。
 - 不收敛（轮次/预算耗尽）→ `escalated`，附已收集证据。
 
@@ -113,8 +113,8 @@ tags:
 | 本文定义 | 下游/上游 |
 | --- | --- |
 | 各 Agent 内部逻辑、证据/grounding、记忆策略 | —（本文） |
-| 节点/路由/循环/HITL 流程 | 《05-Graph》 |
-| State 字段 / ContextState | 《04-State》 |
+| 节点/路由/循环/HITL 流程 | 《04-Agent 运行时》 |
+| State 字段 / ContextState | 《04-Agent 运行时》 |
 | 检索算法 / 评估 | 《10-RAG》 |
 | 审批分级与 SLA | 《11-HITL》 |
 

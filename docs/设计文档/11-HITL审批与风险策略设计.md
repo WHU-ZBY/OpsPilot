@@ -13,7 +13,7 @@ tags:
 
 > [!abstract] 边界
 > 覆盖**风险分级（L0/L1/L2）+ interrupt/resume 审批 + approve/edit/reject + 编辑重校验 + SLA 超时升级 + 审批 RBAC/审计**。
-> 流程/路由见《05-Graph》（§8 HITL、§5 条件路由）；工具执行门控见《07》；审批/审计表见《06》。
+> 流程/路由见《04-Agent 运行时》Graph（HITL、条件路由）；工具执行门控见《07》；审批/审计表见《06》。
 
 ---
 
@@ -70,7 +70,7 @@ plan → gate:
 
 - 展示：方案、风险级、证据链引用、dry-run 结果（若有）。
 - 操作：approve / edit / reject；编辑后前端提示"将重新校验风险"。
-- 交互：FastAPI 端点触发 `Command(resume=…)`；SSE 推送审批状态与推理过程（05 §8）。
+- 交互：FastAPI 端点触发 `Command(resume=…)`；SSE 推送审批状态与推理过程（《04-Agent 运行时》Graph·HITL）。
 
 ---
 
@@ -113,7 +113,7 @@ plan → gate:
 | 本文定义 | 下游/上游 |
 | --- | --- |
 | 风险分级、审批流、SLA、RBAC/审计 | —（本文） |
-| 图节点/路由/HITL 机制 | 《05-Graph》 |
+| 图节点/路由/HITL 机制 | 《04-Agent 运行时》 |
 | 执行门控/沙箱/幂等 | 《07-模型与工具层》 |
 | approvals / audit_log 表 | 《06-数据与存储》 |
 
