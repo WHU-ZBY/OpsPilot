@@ -200,7 +200,7 @@ sequenceDiagram
 ### 8.2 可靠性
 SLA 超时必升级/取消，不无限挂起；恢复幂等。单实例 sweeper；多实例用 `SELECT … FOR UPDATE SKIP LOCKED` 抢占 + 幂等 resume。审批挂起期间事故被取消/自愈时，sweeper 以 reject/expire 收尾并 resume 图。
 ### 8.3 安全
-RBAC：谁批 L1/L2；SoD（申请人≠审批人）；L2 建议再认证，break-glass 走审计+事后复核。审计 append-only（MVP：DB 角色无 UPDATE/DELETE + 触发器拒改；哈希链/WORM 列未来）。
+RBAC：谁可批 L1/L2（L1→on-call，L2→TL/owner）。本系统方案由 Planner 自动生成，**无人类"申请人"**，故不设 `requested_by`/SoD 字段，审批约束由 RBAC + 决策记录 + L2 再认证保证；若后续引入"人工发起/改单再提交"路径，再要求发起人≠审批人。L2 须再认证（失败即拒绝），break-glass 走审计+事后复核。审计 append-only（MVP：DB 角色无 UPDATE/DELETE + 触发器拒改；哈希链/WORM 列未来）。
 ### 8.4 日志
 记录决策人、动作、编辑 diff、时间、trace_id。
 
@@ -226,4 +226,4 @@ sweeper 扫描周期、SLA 阈值（按风险级）、审批角色映射。
 ## 12 附录
 - **审批角色矩阵**：L1→on-call；L2→TL/owner。edit 导致重分级升高时按更高风险级要求审批人。
 - **SLA 策略**：L1 超时→升级至 L2 审批人；L2 超时→escalate/expire。
-- **已知边界**：独立 SoD/权限服务、多实例 sweeper 抢占、哈希链审计为后续增强；MVP 以单实例 + DB 约束实现。
+- **已知边界**：人工发起路径下的 SoD、独立权限服务、多实例 sweeper 抢占、哈希链审计为后续增强；MVP 以单实例 + DB 约束 + RBAC/L2 再认证实现。

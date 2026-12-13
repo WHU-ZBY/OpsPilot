@@ -151,7 +151,7 @@ sequenceDiagram
 | diagnose / plan | 诊断/规划 | 内部/图节点 |
 
 ### 5.2 内部接口
-子 Agent ↔ Coordinator：Send 输入输出契约（见《04》A.8）。
+子 Agent ↔ Coordinator：Send 输入输出契约（见《04》§2.8）。
 
 ### 5.3 依赖的外部接口
 只读工具（Prometheus/Loki/…）、Retriever。
@@ -166,7 +166,7 @@ sequenceDiagram
 | `memory` | 长期记忆 | 《06》§6.11 |
 
 ### 6.2 核心数据结构
-`Evidence` / `ContextState`（见《04》A.5）；`ActionPlan`（结构化）。
+`Evidence` / `ContextState`（见《04》§2.5）；`ActionPlan`（结构化）。
 
 ### 6.3 数据字典 / 枚举
 

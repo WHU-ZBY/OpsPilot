@@ -298,7 +298,7 @@ flowchart TD
 节点含 ingest/triage/dispatcher/investigate/compact/diagnose/plan/gate/execute/verify/finalize；边 investigate→compact→diagnose；compile(checkpointer)。
 
 ### 3.11 评估门禁与版本
-图版本变更过 LangSmith 评估再发布；在途 thread 钉旧版本。
+图版本变更须过评估（Langfuse 默认 / LangSmith 可选）再发布；本期采用排空后切换（在途 thread 先到终态），多版本共存/在途迁移列二期。
 
 ### 3.12 关键机制索引
 
