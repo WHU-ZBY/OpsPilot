@@ -2,7 +2,10 @@
 
 from datetime import UTC, datetime, timedelta
 
-from opspilot.state import Evidence, merge_evidence, merge_sources
+from langgraph.graph import END, START, StateGraph
+
+from opspilot.state import Evidence, IncidentState, merge_evidence, merge_sources
+from tests.mocks import logs_update, metrics_update
 
 
 def _ev(evidence_id: str, confidence: float, offset_seconds: int) -> Evidence:
@@ -38,3 +41,20 @@ def test_merge_evidence_caps_at_200() -> None:
 
 def test_merge_sources_union() -> None:
     assert merge_sources(["logs"], ["metrics", "logs"]) == ["logs", "metrics"]
+
+
+def test_operator_add_reducers_accumulate_parallel_updates() -> None:
+    graph: StateGraph[IncidentState, None, IncidentState, IncidentState] = StateGraph(
+        IncidentState
+    )
+    graph.add_node("logs", logs_update)
+    graph.add_node("metrics", metrics_update)
+    graph.add_edge(START, "logs")
+    graph.add_edge(START, "metrics")
+    graph.add_edge("logs", END)
+    graph.add_edge("metrics", END)
+
+    out = graph.compile().invoke({"incident_id": "inc-1"})
+
+    assert out["investigation_rounds"] == 2
+    assert out["token_spent"] == 150

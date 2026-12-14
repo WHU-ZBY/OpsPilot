@@ -1,14 +1,16 @@
-"""Shared pytest fixtures and a minimal LangGraph scaffold graph (docs/测试文档/01)."""
+"""Shared pytest fixtures backed by the real spine graph (docs/测试文档/01)."""
 
 from __future__ import annotations
 
 from datetime import UTC, datetime
 
 import pytest
-from langgraph.checkpoint.memory import MemorySaver
-from langgraph.graph import END, START, StateGraph
+from langchain_core.runnables import RunnableConfig
+from langgraph.graph.state import CompiledStateGraph
 
-from opspilot.state import Evidence, IncidentState
+from opspilot.graph import compile_graph
+from opspilot.models import Evidence
+from opspilot.state import IncidentState
 from tests.mocks import FakeStructuredModel
 
 
@@ -24,50 +26,19 @@ def make_evidence(evidence_id: str = "ev-1", confidence: float = 0.9) -> Evidenc
     )
 
 
-def _triage(_state: IncidentState) -> dict[str, object]:
-    return {"status": "investigating"}
-
-
-def _investigate(_state: IncidentState) -> dict[str, object]:
-    return {"evidence": [make_evidence()], "investigation_rounds": 1, "token_spent": 100}
-
-
-def _compact(_state: IncidentState) -> dict[str, object]:
-    return {}
-
-
-def _diagnose(_state: IncidentState) -> dict[str, object]:
-    return {"status": "diagnosed"}
-
-
-def build_scaffold_graph() -> StateGraph:
-    """Linear scaffold: triage -> investigate -> compact -> diagnose (doc 04 §3)."""
-    graph = StateGraph(IncidentState)
-    graph.add_node("triage", _triage)
-    graph.add_node("investigate", _investigate)
-    graph.add_node("compact", _compact)
-    graph.add_node("diagnose", _diagnose)
-    graph.add_edge(START, "triage")
-    graph.add_edge("triage", "investigate")
-    graph.add_edge("investigate", "compact")
-    graph.add_edge("compact", "diagnose")
-    graph.add_edge("diagnose", END)
-    return graph
-
-
 @pytest.fixture
-def initial_state() -> dict[str, object]:
+def initial_state() -> IncidentState:
     return {"incident_id": "inc-1", "thread_id": "t1"}
 
 
 @pytest.fixture
-def thread_config() -> dict[str, dict[str, str]]:
+def thread_config() -> RunnableConfig:
     return {"configurable": {"thread_id": "t1"}}
 
 
 @pytest.fixture
-def compiled_graph() -> object:
-    return build_scaffold_graph().compile(checkpointer=MemorySaver())
+def compiled_graph() -> CompiledStateGraph[IncidentState, None, IncidentState, IncidentState]:
+    return compile_graph()
 
 
 @pytest.fixture

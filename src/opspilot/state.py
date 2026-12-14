@@ -1,30 +1,27 @@
-"""Agent runtime state and reducers (scaffold; see docs/设计文档/04-Agent运行时设计.md)."""
+"""Agent runtime state and reducers (design 04 §2)."""
 
 from __future__ import annotations
 
 import operator
 from collections.abc import Sequence
-from datetime import datetime
 from typing import Annotated, Literal, TypedDict
 
-from pydantic import BaseModel, Field
-
-
-class Evidence(BaseModel):
-    """A grounded evidence item (doc 04 §2.5)."""
-
-    evidence_id: str
-    source_type: Literal["log", "metric", "topology", "git", "playbook"]
-    source_ref: str
-    snippet: str = Field(max_length=512)
-    ts: datetime
-    confidence: float = Field(ge=0, le=1)
-    agent: Literal["logs", "metrics", "dispatcher"]
-    payload_ref: str | None = None
+from opspilot.models import (
+    ActionPlan,
+    ApprovalDecision,
+    ContextState,
+    Evidence,
+    ExecutionResult,
+    Hypothesis,
+    NodeError,
+    RiskLevel,
+    TriageResult,
+    VerificationResult,
+)
 
 
 def merge_evidence(left: Sequence[Evidence], right: Sequence[Evidence]) -> list[Evidence]:
-    """Deduplicate by evidence_id, order by ts asc, cap 200 (doc 04 §2.2)."""
+    """Deduplicate by evidence_id (left wins), order by ts asc, cap 200 (design 04 §2.2)."""
     by_id: dict[str, Evidence] = {e.evidence_id: e for e in left}
     for e in right:
         by_id.setdefault(e.evidence_id, e)
@@ -35,7 +32,7 @@ def merge_evidence(left: Sequence[Evidence], right: Sequence[Evidence]) -> list[
 
 
 def merge_sources(left: Sequence[str], right: Sequence[str]) -> list[str]:
-    """Union of source names (doc 04 §2.2)."""
+    """Union of source names (design 04 §2.2)."""
     return sorted(set(left) | set(right))
 
 
@@ -53,14 +50,43 @@ IncidentStatus = Literal[
 
 
 class IncidentState(TypedDict, total=False):
-    """Subset of the incident state used by the scaffold (doc 04 §2.2)."""
+    """Full incident state carried across graph nodes and checkpoints (design 04 §2.2)."""
 
     incident_id: str
     thread_id: str
     alert_ids: list[str]
     state_version: int
+
+    triage: TriageResult | None
     evidence: Annotated[list[Evidence], merge_evidence]
     investigation_rounds: Annotated[int, operator.add]
     token_spent: Annotated[int, operator.add]
     degraded_sources: Annotated[list[str], merge_sources]
+
+    hypotheses: list[Hypothesis]
+    root_cause: Hypothesis | None
+    confidence: float
+    plan_version: int
+
+    context: ContextState | None
+    memory_refs: list[str]
+
+    plan: ActionPlan | None
+    risk_level: RiskLevel | None
+    approval: ApprovalDecision | None
+
+    execution: ExecutionResult | None
+    verification: VerificationResult | None
+
     status: IncidentStatus
+    errors: Annotated[list[NodeError], operator.add]
+    audit_ref: str | None
+
+
+__all__ = [
+    "Evidence",
+    "IncidentState",
+    "IncidentStatus",
+    "merge_evidence",
+    "merge_sources",
+]
