@@ -2,6 +2,7 @@
 
 from functools import lru_cache
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -23,6 +24,10 @@ class Settings(BaseSettings):
     model_logs: str = "deepseek-v4.1-flash[1M]"
     model_diagnose: str = "glm-5.3"
     model_plan: str = "glm-5.3-flash[1M]"
+    model_fallback: str = "deepseek-v4.1-flash"
+    model_timeout_s: float = Field(default=30.0, gt=0)
+    model_max_retries: int = Field(default=2, ge=0)
+    model_retry_base_delay_s: float = Field(default=0.5, ge=0)
 
     # Storage
     database_url: str = "postgresql://postgres:postgres@localhost:5432/opspilot"
