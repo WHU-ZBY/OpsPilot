@@ -29,6 +29,11 @@ class Settings(BaseSettings):
     model_max_retries: int = Field(default=2, ge=0)
     model_retry_base_delay_s: float = Field(default=0.5, ge=0)
 
+    # Read-only tools
+    loki_url: str = "http://localhost:3100"
+    mcp_prometheus_command: str = "mcp-prometheus"
+    mcp_prometheus_args: list[str] = Field(default_factory=list)
+
     # Storage
     database_url: str = "postgresql://postgres:postgres@localhost:5432/opspilot"
     checkpoint_database_url: str = (

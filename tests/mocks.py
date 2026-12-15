@@ -9,6 +9,29 @@ from typing import Any
 from opspilot.models.gateway import RawCompletion
 from opspilot.settings import Settings
 from opspilot.state import IncidentState
+from opspilot.tools.spec import ToolSpec
+
+
+def query_tool_spec(**overrides: Any) -> ToolSpec:
+    """Deterministic read-only ToolSpec for tool-layer tests."""
+    defaults: dict[str, Any] = {
+        "name": "prom_query_range",
+        "description": "查询 Prometheus 指标时间序列",
+        "args_schema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string"},
+                "start": {"type": "string", "format": "date-time"},
+                "end": {"type": "string", "format": "date-time"},
+                "step": {"type": "string", "default": "60s"},
+            },
+            "required": ["query", "start", "end"],
+            "additionalProperties": False,
+        },
+        "timeout_ms": 100,
+    }
+    defaults.update(overrides)
+    return ToolSpec(**defaults)
 
 
 def gateway_settings(**overrides: Any) -> Settings:
