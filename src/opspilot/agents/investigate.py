@@ -194,7 +194,6 @@ class Investigator:
         return {
             "evidence": final_state.get("evidence", []),
             "degraded_sources": final_state.get("degraded_sources", []),
-            "investigation_rounds": 1,
             "token_spent": final_state.get("token_spent", 0),
         }
 
@@ -202,7 +201,6 @@ class Investigator:
         return {
             "evidence": [],
             "degraded_sources": list(_degraded_names(source, self._config)),
-            "investigation_rounds": 1,
             "token_spent": 0,
         }
 
@@ -430,9 +428,9 @@ def default_investigator(settings: Settings | None = None) -> Investigator:
 
 
 def dispatcher_node(state: IncidentState) -> IncidentState:
-    """Coordinator trigger node; the conditional edge performs the Send fan-out."""
+    """Coordinator trigger node; counts one investigation round per fan-out."""
     del state
-    return {}
+    return {"investigation_rounds": 1}
 
 
 def _build_plan_prompt(

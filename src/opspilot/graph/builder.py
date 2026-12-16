@@ -1,4 +1,4 @@
-"""Spine graph builder: ingest → dispatcher fan-out → compact → … → finalize."""
+"""Spine graph builder: ingest → fan-out → compact → diagnose gates → … → finalize."""
 
 from __future__ import annotations
 
@@ -9,6 +9,8 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Checkpointer
 
+from opspilot.agents.compact import ContextCompactor, default_compactor
+from opspilot.agents.diagnose import Diagnoser, default_diagnoser
 from opspilot.agents.investigate import (
     Investigator,
     default_investigator,
@@ -35,15 +37,21 @@ NODE_ORDER: tuple[str, ...] = (
 )
 
 
-def build_graph(investigator: Investigator | None = None) -> SpineGraph:
+def build_graph(
+    investigator: Investigator | None = None,
+    compactor: ContextCompactor | None = None,
+    diagnoser: Diagnoser | None = None,
+) -> SpineGraph:
     inv = investigator if investigator is not None else default_investigator()
+    comp = compactor if compactor is not None else default_compactor()
+    diag = diagnoser if diagnoser is not None else default_diagnoser()
     graph: SpineGraph = StateGraph(IncidentState)
     graph.add_node("ingest", nodes.ingest)
     graph.add_node("triage", nodes.triage)
     graph.add_node("dispatcher", dispatcher_node)
     graph.add_node("investigate", inv.investigate)
-    graph.add_node("compact", nodes.compact)
-    graph.add_node("diagnose", nodes.diagnose)
+    graph.add_node("compact", comp.compact)
+    graph.add_node("diagnose", diag.diagnose)
     graph.add_node("plan", nodes.plan)
     graph.add_node("gate", nodes.gate)
     graph.add_node("execute", nodes.execute)
@@ -54,6 +62,22 @@ def build_graph(investigator: Investigator | None = None) -> SpineGraph:
     for source, target in pairwise(NODE_ORDER):
         if (source, target) == ("dispatcher", "investigate"):
             graph.add_conditional_edges("dispatcher", inv.dispatch, ["investigate"])
+        elif (source, target) == ("compact", "diagnose"):
+            graph.add_conditional_edges(
+                "compact",
+                comp.route,
+                {"diagnose": "diagnose", "escalated": END},
+            )
+        elif (source, target) == ("diagnose", "plan"):
+            graph.add_conditional_edges(
+                "diagnose",
+                diag.route,
+                {
+                    "plan": "plan",
+                    "dispatcher": "dispatcher",
+                    "escalated": END,
+                },
+            )
         else:
             graph.add_edge(source, target)
     graph.add_edge(NODE_ORDER[-1], END)
@@ -64,7 +88,13 @@ def compile_graph(
     checkpointer: Checkpointer = None,
     *,
     investigator: Investigator | None = None,
+    compactor: ContextCompactor | None = None,
+    diagnoser: Diagnoser | None = None,
 ) -> SpineCompiledGraph:
     if checkpointer is None:
         checkpointer = MemorySaver()
-    return build_graph(investigator=investigator).compile(checkpointer=checkpointer)
+    return build_graph(
+        investigator=investigator,
+        compactor=compactor,
+        diagnoser=diagnoser,
+    ).compile(checkpointer=checkpointer)

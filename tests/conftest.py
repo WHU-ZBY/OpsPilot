@@ -8,19 +8,20 @@ import pytest
 from langchain_core.runnables import RunnableConfig
 from langgraph.graph.state import CompiledStateGraph
 
+from opspilot.agents.diagnose import Diagnoser
 from opspilot.agents.investigate import InvestigationConfig, Investigator
 from opspilot.graph import compile_graph
 from opspilot.models import Evidence
-from opspilot.models.gateway import ModelGateway
 from opspilot.state import IncidentState
 from tests.mocks import (
     LOKI_QUERY_ARGS,
     PROM_QUERY_ARGS,
     FakeStructuredModel,
     ModelScript,
-    SleepRecorder,
     decision_completion,
-    gateway_settings,
+    diagnosis_from_prompt,
+    make_diagnoser,
+    make_gateway,
     readonly_registry,
 )
 
@@ -37,7 +38,7 @@ def make_evidence(evidence_id: str = "ev-1", confidence: float = 0.9) -> Evidenc
     )
 
 
-def default_investigation_script() -> ModelScript:
+def default_model_script() -> ModelScript:
     return ModelScript(
         {
             "m-logs": [
@@ -60,6 +61,7 @@ def default_investigation_script() -> ModelScript:
                 ),
                 decision_completion("finish", sufficient=True, model="m-triage", tokens=10),
             ],
+            "m-diagnose": [diagnosis_from_prompt(tokens=10)],
         }
     )
 
@@ -75,24 +77,33 @@ def thread_config() -> RunnableConfig:
 
 
 @pytest.fixture
-def fake_investigator() -> Investigator:
-    gateway = ModelGateway(
-        gateway_settings(model_max_retries=0, model_retry_base_delay_s=0.0),
-        chat_fn=default_investigation_script(),
-        sleep=SleepRecorder(),
-    )
+def model_script() -> ModelScript:
+    return default_model_script()
+
+
+@pytest.fixture
+def fake_investigator(model_script: ModelScript) -> Investigator:
     return Investigator(
-        gateway,
+        make_gateway(model_script),
         readonly_registry(),
         InvestigationConfig(timeout_s=5.0),
     )
 
 
 @pytest.fixture
+def fake_diagnoser(model_script: ModelScript) -> Diagnoser:
+    return make_diagnoser(model_script)
+
+
+@pytest.fixture
 def compiled_graph(
     fake_investigator: Investigator,
+    fake_diagnoser: Diagnoser,
 ) -> CompiledStateGraph[IncidentState, None, IncidentState, IncidentState]:
-    return compile_graph(investigator=fake_investigator)
+    return compile_graph(
+        investigator=fake_investigator,
+        diagnoser=fake_diagnoser,
+    )
 
 
 @pytest.fixture

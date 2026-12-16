@@ -21,3 +21,12 @@ def test_investigation_settings_defaults() -> None:
     assert settings.investigation_max_steps == 8
     assert settings.investigation_timeout_s == 30.0
     assert settings.investigation_no_gain_limit == 2
+
+
+def test_context_and_diagnose_settings_defaults() -> None:
+    settings = Settings()
+    assert settings.context_token_budget == 12000
+    assert settings.context_compaction_threshold == 0.8
+    assert settings.diagnose_confidence_threshold == 0.7
+    assert settings.diagnose_max_rounds == 3
+    assert settings.diagnose_token_budget == 24000

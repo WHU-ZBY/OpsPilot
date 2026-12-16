@@ -41,6 +41,13 @@ class Settings(BaseSettings):
     investigation_timeout_s: float = Field(default=30.0, gt=0)
     investigation_no_gain_limit: int = Field(default=2, ge=1)
 
+    # Context + diagnosis (T05)
+    context_token_budget: int = Field(default=12000, gt=0)
+    context_compaction_threshold: float = Field(default=0.8, gt=0, le=1)
+    diagnose_confidence_threshold: float = Field(default=0.7, ge=0, le=1)
+    diagnose_max_rounds: int = Field(default=3, ge=1)
+    diagnose_token_budget: int = Field(default=24000, gt=0)
+
     # Storage
     database_url: str = "postgresql://postgres:postgres@localhost:5432/opspilot"
     checkpoint_database_url: str = (

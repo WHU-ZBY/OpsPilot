@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from collections import deque
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
-from opspilot.models.gateway import RawCompletion
+from opspilot.agents.diagnose import DiagnoseConfig, Diagnoser
+from opspilot.models.gateway import ChatFn, ModelGateway, RawCompletion, Span
 from opspilot.settings import Settings
 from opspilot.state import IncidentState
 from opspilot.tools.readonly import (
@@ -116,10 +118,13 @@ class ReplayChat:
         return item
 
 
-class ModelScript:
-    """Parallel-safe ChatFn replaying per-model response queues."""
+ScriptItem = RawCompletion | BaseException | Callable[[dict[str, Any]], RawCompletion]
 
-    def __init__(self, scripts: Mapping[str, Sequence[RawCompletion | BaseException]]) -> None:
+
+class ModelScript:
+    """Parallel-safe ChatFn replaying per-model response queues or callables."""
+
+    def __init__(self, scripts: Mapping[str, Sequence[ScriptItem]]) -> None:
         self._queues = {model: deque(items) for model, items in scripts.items()}
         self._lock = asyncio.Lock()
         self.calls: list[dict[str, Any]] = []
@@ -134,7 +139,9 @@ class ModelScript:
             item = queue.popleft()
         if isinstance(item, BaseException):
             raise item
-        return item
+        if isinstance(item, RawCompletion):
+            return item
+        return item(kwargs)
 
     def pending(self, model: str) -> int:
         return len(self._queues.get(model, ()))
@@ -159,6 +166,77 @@ def decision_completion(
         "sufficient": sufficient,
     }
     return completion(content=json.dumps(payload), model=model, tokens=tokens)
+
+
+def diagnose_completion(
+    hypotheses: Sequence[Mapping[str, object]],
+    *,
+    root_cause_index: int = 0,
+    need_more: bool = False,
+    model: str = "m-diagnose",
+    tokens: int = 10,
+) -> RawCompletion:
+    """Build a DiagnoseDecision JSON completion for the model script."""
+    payload: dict[str, object] = {
+        "hypotheses": [dict(hypothesis) for hypothesis in hypotheses],
+        "root_cause_index": root_cause_index,
+        "need_more": need_more,
+    }
+    return completion(content=json.dumps(payload), model=model, tokens=tokens)
+
+
+def make_gateway(chat_fn: ChatFn, *, spans: list[Span] | None = None) -> ModelGateway:
+    """Deterministic gateway settings + injected chat seam for graph tests."""
+    return ModelGateway(
+        gateway_settings(model_max_retries=0, model_retry_base_delay_s=0.0),
+        chat_fn=chat_fn,
+        sleep=SleepRecorder(),
+        on_span=spans.append if spans is not None else None,
+    )
+
+
+def make_diagnoser(
+    script: ModelScript,
+    *,
+    config: DiagnoseConfig | None = None,
+) -> Diagnoser:
+    return Diagnoser(
+        make_gateway(script),
+        config if config is not None else DiagnoseConfig(),
+    )
+
+
+def prompt_evidence_ids(kwargs: dict[str, Any]) -> list[str]:
+    prompt = str(kwargs.get("messages", [{}])[0].get("content", ""))
+    matches = re.findall(r'"evidence_id":\s*"([^"]+)"', prompt)
+    return list(dict.fromkeys(matches))
+
+
+def diagnosis_from_prompt(
+    *,
+    confidence: float = 0.9,
+    need_more: bool = False,
+    statement: str = "memory leak in svc-a",
+    tokens: int = 10,
+) -> Callable[[dict[str, Any]], RawCompletion]:
+    """Build a diagnose response callable citing evidence ids found in the prompt."""
+
+    def respond(kwargs: dict[str, Any]) -> RawCompletion:
+        evidence_ids = prompt_evidence_ids(kwargs)
+        return diagnose_completion(
+            [
+                {
+                    "statement": statement,
+                    "confidence": confidence,
+                    "evidence_ids": evidence_ids,
+                }
+            ],
+            need_more=need_more,
+            model="m-diagnose",
+            tokens=tokens,
+        )
+
+    return respond
 
 
 class FakeLogsSource:

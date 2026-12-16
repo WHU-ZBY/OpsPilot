@@ -5,7 +5,7 @@ Covers T04, docs/测试文档/01 TM-IT-10 and TM-UT-01 merge reuse.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 
 from langchain_core.runnables import RunnableConfig
@@ -20,9 +20,12 @@ from tests.mocks import (
     FakeLogsSource,
     FakeMetricsSource,
     ModelScript,
+    ScriptItem,
     SleepRecorder,
     decision_completion,
+    diagnosis_from_prompt,
     gateway_settings,
+    make_diagnoser,
     readonly_registry,
 )
 
@@ -61,10 +64,14 @@ def _initial_state() -> IncidentState:
     return {"incident_id": "inc-1", "thread_id": "t1"}
 
 
+def _script(scripts: Mapping[str, Sequence[ScriptItem]]) -> ModelScript:
+    return ModelScript({**scripts, "m-diagnose": [diagnosis_from_prompt()]})
+
+
 async def test_parallel_investigation_merges_evidence_tokens_and_hides_scratchpad() -> None:
     logs = FakeLogsSource()
     metrics = FakeMetricsSource()
-    script = ModelScript(
+    script = _script(
         {
             "m-logs": [
                 decision_completion(
@@ -89,14 +96,15 @@ async def test_parallel_investigation_merges_evidence_tokens_and_hides_scratchpa
         }
     )
     graph: SpineCompiledGraph = compile_graph(
-        investigator=_investigator(script, logs=logs, metrics=metrics)
+        investigator=_investigator(script, logs=logs, metrics=metrics),
+        diagnoser=make_diagnoser(script),
     )
 
     result = await graph.ainvoke(_initial_state(), config=_config())
 
     assert result["status"] == "done"
-    assert result["investigation_rounds"] == 2
-    assert result["token_spent"] == 25
+    assert result["investigation_rounds"] == 1
+    assert result["token_spent"] == 35
     assert not result.get("degraded_sources")
     evidence = result["evidence"]
     assert len(evidence) == 2
@@ -113,7 +121,7 @@ async def test_parallel_investigation_merges_evidence_tokens_and_hides_scratchpa
 async def test_single_source_failure_degrades_and_partial_evidence_survives() -> None:
     logs = FakeLogsSource()
     metrics = FakeMetricsSource(fail=True)
-    script = ModelScript(
+    script = _script(
         {
             "m-logs": [
                 decision_completion(
@@ -137,15 +145,16 @@ async def test_single_source_failure_degrades_and_partial_evidence_survives() ->
         }
     )
     graph: SpineCompiledGraph = compile_graph(
-        investigator=_investigator(script, logs=logs, metrics=metrics)
+        investigator=_investigator(script, logs=logs, metrics=metrics),
+        diagnoser=make_diagnoser(script),
     )
 
     result = await graph.ainvoke(_initial_state(), config=_config())
 
     assert result["status"] == "done"
     assert result["degraded_sources"] == ["metrics"]
-    assert result["investigation_rounds"] == 2
-    assert result["token_spent"] == 23
+    assert result["investigation_rounds"] == 1
+    assert result["token_spent"] == 33
     evidence = result["evidence"]
     assert len(evidence) == 1
     assert evidence[0].source_type == "log"
@@ -157,7 +166,7 @@ async def test_single_source_failure_degrades_and_partial_evidence_survives() ->
 
 async def test_source_exception_degrades_without_blocking_other_source() -> None:
     logs = FakeLogsSource()
-    script = ModelScript(
+    script = _script(
         {
             "m-logs": [
                 decision_completion(
@@ -173,14 +182,15 @@ async def test_source_exception_degrades_without_blocking_other_source() -> None
         }
     )
     graph: SpineCompiledGraph = compile_graph(
-        investigator=_investigator(script, logs=logs)
+        investigator=_investigator(script, logs=logs),
+        diagnoser=make_diagnoser(script),
     )
 
     result = await graph.ainvoke(_initial_state(), config=_config())
 
     assert result["status"] == "done"
     assert result["degraded_sources"] == ["metrics"]
-    assert result["token_spent"] == 20
+    assert result["token_spent"] == 30
     assert len(result["evidence"]) == 1
     assert result["evidence"][0].agent == "logs"
 
@@ -195,7 +205,7 @@ async def test_single_agent_baseline_merges_dedupes_and_sorts() -> None:
             FIXED_TS + timedelta(seconds=2),
         ]
     )
-    script = ModelScript(
+    script = _script(
         {
             "m-logs": [
                 decision_completion(
@@ -230,13 +240,16 @@ async def test_single_agent_baseline_merges_dedupes_and_sorts() -> None:
         config=InvestigationConfig(single_agent=True, timeout_s=5.0),
         clock=lambda: next(times),
     )
-    graph: SpineCompiledGraph = compile_graph(investigator=investigator)
+    graph: SpineCompiledGraph = compile_graph(
+        investigator=investigator,
+        diagnoser=make_diagnoser(script),
+    )
 
     result = await graph.ainvoke(_initial_state(), config=_config())
 
     assert result["status"] == "done"
     assert result["investigation_rounds"] == 1
-    assert result["token_spent"] == 40
+    assert result["token_spent"] == 50
     assert not result.get("degraded_sources")
     evidence = result["evidence"]
     assert len(evidence) == 2

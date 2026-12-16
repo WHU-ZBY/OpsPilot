@@ -7,9 +7,7 @@ from datetime import UTC, datetime
 from opspilot.models import (
     ActionPlan,
     ApprovalDecision,
-    ContextState,
     ExecutionResult,
-    Hypothesis,
     TriageResult,
     VerificationResult,
 )
@@ -31,36 +29,6 @@ def triage(state: IncidentState) -> IncidentState:
             confidence=0.9,
         ),
         "status": "investigating",
-    }
-
-
-def compact(state: IncidentState) -> IncidentState:
-    evidence_ids = [e.evidence_id for e in state.get("evidence", [])]
-    return {
-        "context": ContextState(
-            token_budget=8000,
-            retained={"objective": "find root cause"},
-            summary="stub compacted context",
-            evidence_ids=evidence_ids,
-        )
-    }
-
-
-def diagnose(state: IncidentState) -> IncidentState:
-    evidence_ids = [e.evidence_id for e in state.get("evidence", [])]
-    root_cause = Hypothesis(
-        id="h-stub-1",
-        statement="memory leak in service (stub)",
-        confidence=0.9,
-        evidence_ids=evidence_ids,
-        status="selected",
-    )
-    return {
-        "hypotheses": [root_cause],
-        "root_cause": root_cause,
-        "confidence": root_cause.confidence,
-        "plan_version": 1,
-        "status": "diagnosed",
     }
 
 

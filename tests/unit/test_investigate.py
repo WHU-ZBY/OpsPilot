@@ -83,8 +83,7 @@ async def test_investigate_react_loop_produces_evidence_contract() -> None:
 
     out = await investigator.investigate(_logs_payload())
 
-    assert set(out) == {"evidence", "degraded_sources", "investigation_rounds", "token_spent"}
-    assert out["investigation_rounds"] == 1
+    assert set(out) == {"evidence", "degraded_sources", "token_spent"}
     assert out["degraded_sources"] == []
     assert out["token_spent"] == 20
     evidence = out["evidence"]
@@ -289,7 +288,6 @@ async def test_investigate_degrades_on_tool_failure() -> None:
 
     assert out["evidence"] == []
     assert out["degraded_sources"] == ["logs"]
-    assert out["investigation_rounds"] == 1
     assert out["token_spent"] == 10
     assert len(logs.calls) == 1
     assert script.pending("m-logs") == 0
@@ -308,7 +306,6 @@ async def test_investigate_isolates_unexpected_model_exception() -> None:
 
     assert out["evidence"] == []
     assert out["degraded_sources"] == ["logs"]
-    assert out["investigation_rounds"] == 1
     assert out["token_spent"] == 0
 
 
@@ -334,7 +331,6 @@ async def test_investigate_enforces_subgraph_timeout() -> None:
 
     assert out["evidence"] == []
     assert out["degraded_sources"] == ["logs"]
-    assert out["investigation_rounds"] == 1
     assert out["token_spent"] == 0
 
 

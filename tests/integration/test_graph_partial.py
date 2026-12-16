@@ -29,12 +29,18 @@ async def test_full_spine_run_reaches_done(
     assert result["triage"].is_noise is False
     assert len(result["evidence"]) == 2
     assert {e.source_type for e in result["evidence"]} == {"log", "metric"}
-    assert result["investigation_rounds"] == 2
-    assert result["token_spent"] == 40
+    assert result["investigation_rounds"] == 1
+    assert result["token_spent"] == 50
     assert "scratchpad" not in result
     assert result["context"] is not None
+    assert set(result["context"].retained) == {"goal", "constraints", "open_items"}
     assert isinstance(result["root_cause"], Hypothesis)
+    assert result["root_cause"].id == "h-1-0"
     assert result["root_cause"].status == "selected"
+    assert set(result["root_cause"].evidence_ids) == {
+        e.evidence_id for e in result["evidence"]
+    }
+    assert result["plan_version"] == 1
     assert isinstance(result["plan"], ActionPlan)
     assert result["plan"].risk_level == "L0"
     assert result["approval"] is not None
@@ -59,7 +65,6 @@ async def test_single_node_invoke_investigate(compiled_graph: Graph) -> None:
 
     assert len(out["evidence"]) == 1
     assert out["degraded_sources"] == []
-    assert out["investigation_rounds"] == 1
     assert out["token_spent"] == 20
 
 
@@ -72,7 +77,9 @@ def test_single_node_invoke_triage(compiled_graph: Graph) -> None:
     assert out["status"] == "investigating"
 
 
-def test_single_node_invoke_diagnose_grounds_root_cause(compiled_graph: Graph) -> None:
+async def test_single_node_invoke_diagnose_grounds_root_cause(
+    compiled_graph: Graph,
+) -> None:
     evidence = Evidence(
         evidence_id="ev-42",
         source_type="log",
@@ -83,13 +90,16 @@ def test_single_node_invoke_diagnose_grounds_root_cause(compiled_graph: Graph) -
         agent="logs",
     )
 
-    out = compiled_graph.nodes["diagnose"].invoke(
+    out = await compiled_graph.nodes["diagnose"].ainvoke(
         {"incident_id": "inc-1", "evidence": [evidence]}
     )
 
     assert isinstance(out["root_cause"], Hypothesis)
     assert out["root_cause"].evidence_ids == ["ev-42"]
+    assert out["root_cause"].status == "selected"
     assert out["status"] == "diagnosed"
+    assert out["token_spent"] == 10
+    assert out["plan_version"] == 1
 
 
 def test_single_node_invoke_plan(compiled_graph: Graph) -> None:
@@ -117,6 +127,6 @@ async def test_partial_execution_stops_after_investigate(
 
     assert result["status"] == "investigating"  # diagnose not reached
     assert len(result["evidence"]) == 2
-    assert result["investigation_rounds"] == 2
+    assert result["investigation_rounds"] == 1
     assert result.get("root_cause") is None
     assert result.get("context") is None

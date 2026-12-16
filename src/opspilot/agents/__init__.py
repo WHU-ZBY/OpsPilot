@@ -1,5 +1,24 @@
 """Sub-agent prompt + tool bindings (logs / metrics investigators, supervisor)."""
 
+from opspilot.agents.compact import (
+    CompactionConfig,
+    ContextCompactor,
+    ContextValidationError,
+    default_compactor,
+    estimate_context_tokens,
+    resolve_payload_ref,
+    validate_context,
+)
+from opspilot.agents.diagnose import (
+    DiagnoseConfig,
+    DiagnoseDecision,
+    Diagnoser,
+    DiagnoseRoute,
+    GroundingError,
+    HypothesisDraft,
+    default_diagnoser,
+    validate_grounding,
+)
 from opspilot.agents.investigate import (
     InvestigateCompiledGraph,
     InvestigateGraph,
@@ -14,6 +33,15 @@ from opspilot.agents.investigate import (
 )
 
 __all__ = [
+    "CompactionConfig",
+    "ContextCompactor",
+    "ContextValidationError",
+    "DiagnoseConfig",
+    "DiagnoseDecision",
+    "DiagnoseRoute",
+    "Diagnoser",
+    "GroundingError",
+    "HypothesisDraft",
     "InvestigateCompiledGraph",
     "InvestigateGraph",
     "InvestigateSource",
@@ -22,6 +50,12 @@ __all__ = [
     "Investigator",
     "Observation",
     "ReActDecision",
+    "default_compactor",
+    "default_diagnoser",
     "default_investigator",
     "dispatcher_node",
+    "estimate_context_tokens",
+    "resolve_payload_ref",
+    "validate_context",
+    "validate_grounding",
 ]

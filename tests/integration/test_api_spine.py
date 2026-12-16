@@ -110,10 +110,10 @@ async def test_ingest_alert_runs_graph_to_done(
         assert detail["incident"]["thread_id"] == incident_id
         assert detail["incident"]["status"] == "done"
         assert detail["incident"]["severity"] == "critical"
-        assert detail["incident"]["root_cause_id"] == "h-stub-1"
-        assert detail["summary"]["rounds"] == 2
+        assert detail["incident"]["root_cause_id"] == "h-1-0"
+        assert detail["summary"]["rounds"] == 1
         assert detail["summary"]["evidence_count"] == 2
-        assert detail["summary"]["token_spent"] == 40
+        assert detail["summary"]["token_spent"] == 50
         assert detail["summary"]["confidence"] == 0.9
         assert detail["state"]["status"] == "done"
         assert detail["state"]["risk_level"] == "L0"
