@@ -8,7 +8,6 @@ from opspilot.models import (
     ActionPlan,
     ApprovalDecision,
     ContextState,
-    Evidence,
     ExecutionResult,
     Hypothesis,
     TriageResult,
@@ -33,24 +32,6 @@ def triage(state: IncidentState) -> IncidentState:
         ),
         "status": "investigating",
     }
-
-
-def dispatcher(state: IncidentState) -> IncidentState:
-    return {}
-
-
-def investigate(state: IncidentState) -> IncidentState:
-    incident_id = state.get("incident_id", "inc-1")
-    evidence = Evidence(
-        evidence_id=f"{incident_id}-ev-1",
-        source_type="log",
-        source_ref="fake://log/1",
-        snippet="OutOfMemoryError",
-        ts=STUB_TS,
-        confidence=0.9,
-        agent="logs",
-    )
-    return {"evidence": [evidence], "investigation_rounds": 1, "token_spent": 100}
 
 
 def compact(state: IncidentState) -> IncidentState:

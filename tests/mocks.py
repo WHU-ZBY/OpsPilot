@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
 from collections import deque
 from collections.abc import Mapping, Sequence
 from typing import Any
@@ -9,7 +11,26 @@ from typing import Any
 from opspilot.models.gateway import RawCompletion
 from opspilot.settings import Settings
 from opspilot.state import IncidentState
-from opspilot.tools.spec import ToolSpec
+from opspilot.tools.readonly import (
+    InMemoryTopology,
+    ReadonlySources,
+    StaticGitHistory,
+    build_readonly_registry,
+)
+from opspilot.tools.readonly.protocols import LogsSource, MetricsSource
+from opspilot.tools.registry import ToolRegistry
+from opspilot.tools.spec import ToolExecutionError, ToolSpec
+
+LOKI_QUERY_ARGS: dict[str, object] = {
+    "query": '{app="svc-a"} |= "OOM"',
+    "start": "2026-12-13T07:55:00Z",
+    "end": "2026-12-13T08:05:00Z",
+}
+PROM_QUERY_ARGS: dict[str, object] = {
+    "query": "container_memory_usage_bytes",
+    "start": "2026-12-13T07:55:00Z",
+    "end": "2026-12-13T08:05:00Z",
+}
 
 
 def query_tool_spec(**overrides: Any) -> ToolSpec:
@@ -93,6 +114,154 @@ class ReplayChat:
         if isinstance(item, BaseException):
             raise item
         return item
+
+
+class ModelScript:
+    """Parallel-safe ChatFn replaying per-model response queues."""
+
+    def __init__(self, scripts: Mapping[str, Sequence[RawCompletion | BaseException]]) -> None:
+        self._queues = {model: deque(items) for model, items in scripts.items()}
+        self._lock = asyncio.Lock()
+        self.calls: list[dict[str, Any]] = []
+
+    async def __call__(self, **kwargs: Any) -> RawCompletion:
+        model = str(kwargs["model"])
+        async with self._lock:
+            self.calls.append(kwargs)
+            queue = self._queues.get(model)
+            if not queue:
+                raise AssertionError(f"ModelScript has no responses for {model}")
+            item = queue.popleft()
+        if isinstance(item, BaseException):
+            raise item
+        return item
+
+    def pending(self, model: str) -> int:
+        return len(self._queues.get(model, ()))
+
+
+def decision_completion(
+    action: str = "finish",
+    *,
+    tool: str | None = None,
+    args: Mapping[str, object] | None = None,
+    sufficient: bool = False,
+    thought: str = "",
+    model: str = "m",
+    tokens: int = 10,
+) -> RawCompletion:
+    """Build a ReActDecision JSON completion for the model script."""
+    payload: dict[str, object] = {
+        "thought": thought,
+        "action": action,
+        "tool": tool,
+        "args": dict(args or {}),
+        "sufficient": sufficient,
+    }
+    return completion(content=json.dumps(payload), model=model, tokens=tokens)
+
+
+class FakeLogsSource:
+    def __init__(
+        self,
+        *,
+        fail: bool = False,
+        payload: Mapping[str, object] | None = None,
+    ) -> None:
+        self.fail = fail
+        self.payload = (
+            dict(payload)
+            if payload is not None
+            else {
+                "streams": [
+                    {
+                        "stream": {"app": "svc-a"},
+                        "values": [["2026-12-13T08:00:00Z", "OutOfMemoryError"]],
+                    }
+                ]
+            }
+        )
+        self.calls: list[dict[str, object]] = []
+
+    async def query_range(
+        self,
+        query: str,
+        start: str,
+        end: str,
+        limit: int = 100,
+    ) -> dict[str, object]:
+        self.calls.append({"query": query, "start": start, "end": end, "limit": limit})
+        if self.fail:
+            raise ToolExecutionError("loki unavailable")
+        return dict(self.payload)
+
+
+class FakeMetricsSource:
+    def __init__(
+        self,
+        *,
+        fail: bool = False,
+        payload: Mapping[str, object] | None = None,
+    ) -> None:
+        self.fail = fail
+        self.payload = (
+            dict(payload)
+            if payload is not None
+            else {
+                "series": [
+                    {
+                        "metric": {
+                            "__name__": "container_memory_usage_bytes",
+                            "service": "svc-a",
+                        },
+                        "values": [[1734076800, "734003200"]],
+                    }
+                ]
+            }
+        )
+        self.calls: list[tuple[str, dict[str, object]]] = []
+
+    async def _respond(self, method: str, args: dict[str, object]) -> dict[str, object]:
+        self.calls.append((method, args))
+        if self.fail:
+            raise ToolExecutionError("prometheus unavailable")
+        return dict(self.payload)
+
+    async def query_range(
+        self,
+        query: str,
+        start: str,
+        end: str,
+        step: str = "60s",
+    ) -> dict[str, object]:
+        return await self._respond(
+            "query_range",
+            {"query": query, "start": start, "end": end, "step": step},
+        )
+
+    async def query(self, query: str) -> dict[str, object]:
+        return await self._respond("query", {"query": query})
+
+    async def labels(self) -> dict[str, object]:
+        return await self._respond("labels", {})
+
+    async def series(self, match: str) -> dict[str, object]:
+        return await self._respond("series", {"match": match})
+
+
+def readonly_registry(
+    *,
+    metrics: MetricsSource | None = None,
+    logs: LogsSource | None = None,
+) -> ToolRegistry:
+    return build_readonly_registry(
+        ReadonlySources(
+            metrics=metrics if metrics is not None else FakeMetricsSource(),
+            logs=logs if logs is not None else FakeLogsSource(),
+            topology=InMemoryTopology({"svc-a": ["db"]}),
+            git=StaticGitHistory(),
+        )
+    )
 
 
 class FakeStructuredModel:

@@ -8,10 +8,21 @@ import pytest
 from langchain_core.runnables import RunnableConfig
 from langgraph.graph.state import CompiledStateGraph
 
+from opspilot.agents.investigate import InvestigationConfig, Investigator
 from opspilot.graph import compile_graph
 from opspilot.models import Evidence
+from opspilot.models.gateway import ModelGateway
 from opspilot.state import IncidentState
-from tests.mocks import FakeStructuredModel
+from tests.mocks import (
+    LOKI_QUERY_ARGS,
+    PROM_QUERY_ARGS,
+    FakeStructuredModel,
+    ModelScript,
+    SleepRecorder,
+    decision_completion,
+    gateway_settings,
+    readonly_registry,
+)
 
 
 def make_evidence(evidence_id: str = "ev-1", confidence: float = 0.9) -> Evidence:
@@ -26,6 +37,33 @@ def make_evidence(evidence_id: str = "ev-1", confidence: float = 0.9) -> Evidenc
     )
 
 
+def default_investigation_script() -> ModelScript:
+    return ModelScript(
+        {
+            "m-logs": [
+                decision_completion(
+                    "tool",
+                    tool="loki_query_range",
+                    args=LOKI_QUERY_ARGS,
+                    model="m-logs",
+                    tokens=10,
+                ),
+                decision_completion("finish", sufficient=True, model="m-logs", tokens=10),
+            ],
+            "m-triage": [
+                decision_completion(
+                    "tool",
+                    tool="prom_query_range",
+                    args=PROM_QUERY_ARGS,
+                    model="m-triage",
+                    tokens=10,
+                ),
+                decision_completion("finish", sufficient=True, model="m-triage", tokens=10),
+            ],
+        }
+    )
+
+
 @pytest.fixture
 def initial_state() -> IncidentState:
     return {"incident_id": "inc-1", "thread_id": "t1"}
@@ -37,8 +75,24 @@ def thread_config() -> RunnableConfig:
 
 
 @pytest.fixture
-def compiled_graph() -> CompiledStateGraph[IncidentState, None, IncidentState, IncidentState]:
-    return compile_graph()
+def fake_investigator() -> Investigator:
+    gateway = ModelGateway(
+        gateway_settings(model_max_retries=0, model_retry_base_delay_s=0.0),
+        chat_fn=default_investigation_script(),
+        sleep=SleepRecorder(),
+    )
+    return Investigator(
+        gateway,
+        readonly_registry(),
+        InvestigationConfig(timeout_s=5.0),
+    )
+
+
+@pytest.fixture
+def compiled_graph(
+    fake_investigator: Investigator,
+) -> CompiledStateGraph[IncidentState, None, IncidentState, IncidentState]:
+    return compile_graph(investigator=fake_investigator)
 
 
 @pytest.fixture

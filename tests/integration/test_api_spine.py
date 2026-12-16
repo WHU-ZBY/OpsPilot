@@ -14,6 +14,7 @@ import uvicorn
 from fastapi import FastAPI
 
 from opspilot.api import create_app
+from opspilot.graph import SpineCompiledGraph
 
 ALERT: dict[str, object] = {
     "event_id": "evt-6f2b",
@@ -81,8 +82,10 @@ async def _read_status_events(
     return events
 
 
-async def test_ingest_alert_runs_graph_to_done() -> None:
-    app = create_app()
+async def test_ingest_alert_runs_graph_to_done(
+    compiled_graph: SpineCompiledGraph,
+) -> None:
+    app = create_app(compiled_graph)
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         response = await client.post("/api/v1/ingest/alerts", json={"events": [ALERT]})
@@ -108,9 +111,9 @@ async def test_ingest_alert_runs_graph_to_done() -> None:
         assert detail["incident"]["status"] == "done"
         assert detail["incident"]["severity"] == "critical"
         assert detail["incident"]["root_cause_id"] == "h-stub-1"
-        assert detail["summary"]["rounds"] == 1
-        assert detail["summary"]["evidence_count"] == 1
-        assert detail["summary"]["token_spent"] == 100
+        assert detail["summary"]["rounds"] == 2
+        assert detail["summary"]["evidence_count"] == 2
+        assert detail["summary"]["token_spent"] == 40
         assert detail["summary"]["confidence"] == 0.9
         assert detail["state"]["status"] == "done"
         assert detail["state"]["risk_level"] == "L0"
@@ -127,8 +130,10 @@ async def test_ingest_alert_runs_graph_to_done() -> None:
         assert detail["approval"]["action"] == "approve"
 
 
-async def test_get_unknown_incident_returns_404() -> None:
-    app = create_app()
+async def test_get_unknown_incident_returns_404(
+    compiled_graph: SpineCompiledGraph,
+) -> None:
+    app = create_app(compiled_graph)
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         response = await client.get("/api/v1/incidents/missing")
@@ -137,8 +142,10 @@ async def test_get_unknown_incident_returns_404() -> None:
     assert response.json()["error"]["code"] == "ERR_NOT_FOUND"
 
 
-async def test_sse_streams_status_sequence_and_replays() -> None:
-    app = create_app()
+async def test_sse_streams_status_sequence_and_replays(
+    compiled_graph: SpineCompiledGraph,
+) -> None:
+    app = create_app(compiled_graph)
     async with serve(app) as base_url:
         async with httpx.AsyncClient(base_url=base_url, timeout=10.0) as client:
             ready = asyncio.Event()

@@ -34,6 +34,13 @@ class Settings(BaseSettings):
     mcp_prometheus_command: str = "mcp-prometheus"
     mcp_prometheus_args: list[str] = Field(default_factory=list)
 
+    # Investigation (T04)
+    investigation_single_agent: bool = False
+    investigation_budget_tokens: int = Field(default=8000, gt=0)
+    investigation_max_steps: int = Field(default=8, gt=0)
+    investigation_timeout_s: float = Field(default=30.0, gt=0)
+    investigation_no_gain_limit: int = Field(default=2, ge=1)
+
     # Storage
     database_url: str = "postgresql://postgres:postgres@localhost:5432/opspilot"
     checkpoint_database_url: str = (

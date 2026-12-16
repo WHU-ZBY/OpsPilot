@@ -25,7 +25,7 @@ from opspilot.api.schemas import (
     IngestResult,
     IngestSummary,
 )
-from opspilot.graph import compile_graph, run_incident
+from opspilot.graph import SpineCompiledGraph, compile_graph, run_incident
 from opspilot.models import Severity
 from opspilot.state import IncidentState
 
@@ -73,10 +73,10 @@ def _title_for(alert: AlertEvent) -> str:
     return f"{alert.service} {alert.metric or 'alert'}"
 
 
-def create_app() -> FastAPI:
+def create_app(graph: SpineCompiledGraph | None = None) -> FastAPI:
     app = FastAPI(title="OpsPilot API", version="0.1.0")
     broker = EventBroker()
-    graph = compile_graph()
+    compiled_graph = graph if graph is not None else compile_graph()
     incidents: dict[str, IncidentRecord] = {}
     alert_ids = count(10241)
 
@@ -106,7 +106,7 @@ def create_app() -> FastAPI:
                 "state_version": 0,
             }
             await run_incident(
-                graph,
+                compiled_graph,
                 initial_state,
                 _make_status_callback(record, broker),
             )
@@ -138,7 +138,9 @@ def create_app() -> FastAPI:
         if record is None:
             return _error(404, "ERR_NOT_FOUND", f"incident {incident_id} not found")
 
-        snapshot = graph.get_state({"configurable": {"thread_id": record.thread_id}})
+        snapshot = compiled_graph.get_state(
+            {"configurable": {"thread_id": record.thread_id}}
+        )
         values: dict[str, Any] = snapshot.values
         if not values:
             return _error(404, "ERR_NOT_FOUND", f"incident {incident_id} not found")

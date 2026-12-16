@@ -10,25 +10,28 @@ from datetime import UTC, datetime
 from langchain_core.runnables import RunnableConfig
 from langgraph.graph.state import CompiledStateGraph
 
+from opspilot.agents.investigate import InvestigateState
 from opspilot.models import ActionPlan, Evidence, Hypothesis, TriageResult
 from opspilot.state import IncidentState
 
 Graph = CompiledStateGraph[IncidentState, None, IncidentState, IncidentState]
 
 
-def test_full_spine_run_reaches_done(
+async def test_full_spine_run_reaches_done(
     compiled_graph: Graph,
     initial_state: IncidentState,
     thread_config: RunnableConfig,
 ) -> None:
-    result = compiled_graph.invoke(initial_state, config=thread_config)
+    result = await compiled_graph.ainvoke(initial_state, config=thread_config)
 
     assert result["status"] == "done"
     assert isinstance(result["triage"], TriageResult)
     assert result["triage"].is_noise is False
-    assert len(result["evidence"]) == 1
-    assert result["investigation_rounds"] == 1
-    assert result["token_spent"] == 100
+    assert len(result["evidence"]) == 2
+    assert {e.source_type for e in result["evidence"]} == {"log", "metric"}
+    assert result["investigation_rounds"] == 2
+    assert result["token_spent"] == 40
+    assert "scratchpad" not in result
     assert result["context"] is not None
     assert isinstance(result["root_cause"], Hypothesis)
     assert result["root_cause"].status == "selected"
@@ -43,12 +46,21 @@ def test_full_spine_run_reaches_done(
     assert result["audit_ref"] == "audit-inc-1"
 
 
-def test_single_node_invoke_investigate(compiled_graph: Graph) -> None:
-    out = compiled_graph.nodes["investigate"].invoke({"incident_id": "inc-1"})
+async def test_single_node_invoke_investigate(compiled_graph: Graph) -> None:
+    payload: InvestigateState = {
+        "incident_id": "inc-1",
+        "source": "logs",
+        "query": "find OOM cause",
+        "budget_tokens": 8000,
+        "max_steps": 8,
+    }
+
+    out = await compiled_graph.nodes["investigate"].ainvoke(payload)
 
     assert len(out["evidence"]) == 1
+    assert out["degraded_sources"] == []
     assert out["investigation_rounds"] == 1
-    assert out["token_spent"] == 100
+    assert out["token_spent"] == 20
 
 
 def test_single_node_invoke_triage(compiled_graph: Graph) -> None:
@@ -89,7 +101,7 @@ def test_single_node_invoke_plan(compiled_graph: Graph) -> None:
     assert out["risk_level"] == "L0"
 
 
-def test_partial_execution_stops_after_investigate(
+async def test_partial_execution_stops_after_investigate(
     compiled_graph: Graph,
     thread_config: RunnableConfig,
 ) -> None:
@@ -99,9 +111,12 @@ def test_partial_execution_stops_after_investigate(
         as_node="triage",
     )
 
-    result = compiled_graph.invoke(None, config=thread_config, interrupt_after="investigate")
+    result = await compiled_graph.ainvoke(
+        None, config=thread_config, interrupt_after="investigate"
+    )
 
     assert result["status"] == "investigating"  # diagnose not reached
-    assert len(result["evidence"]) == 1
+    assert len(result["evidence"]) == 2
+    assert result["investigation_rounds"] == 2
     assert result.get("root_cause") is None
     assert result.get("context") is None
