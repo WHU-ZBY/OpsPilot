@@ -26,3 +26,6 @@ htmlcov/
 
 # Local tracker / scratch working state
 .scratch/
+
+# Tests stay local-only (not tracked / not pushed to remote)
+tests/
