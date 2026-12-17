@@ -5,7 +5,6 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 from opspilot.models import (
-    ActionPlan,
     ApprovalDecision,
     ExecutionResult,
     TriageResult,
@@ -30,17 +29,6 @@ def triage(state: IncidentState) -> IncidentState:
         ),
         "status": "investigating",
     }
-
-
-def plan(state: IncidentState) -> IncidentState:
-    action_plan = ActionPlan(
-        action_id="restart_service",
-        params={"service": "svc-a"},
-        risk_level="L0",
-        dry_run_ok=True,
-        plan_version=state.get("plan_version", 1),
-    )
-    return {"plan": action_plan, "risk_level": action_plan.risk_level}
 
 
 def gate(state: IncidentState) -> IncidentState:

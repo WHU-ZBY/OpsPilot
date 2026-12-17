@@ -48,6 +48,19 @@ class Settings(BaseSettings):
     diagnose_max_rounds: int = Field(default=3, ge=1)
     diagnose_token_budget: int = Field(default=24000, gt=0)
 
+    # RAG + planner (T06)
+    rag_top_k: int = Field(default=8, ge=1, le=50)
+    rag_candidate_k: int = Field(default=20, ge=1, le=200)
+    rag_rrf_k: int = Field(default=60, ge=1)
+    rag_rerank: bool = True
+    rag_rerank_timeout_s: float = Field(default=2.0, gt=0)
+    rag_parent_expand: bool = True
+    rag_sufficiency_min_coverage: float = Field(default=1.0, ge=0, le=1)
+    rag_tenant: str = "default"
+    rag_principal_user_id: str = "opspilot"
+    rag_principal_roles: list[str] = Field(default_factory=lambda: ["oncall"])
+    rag_allowed_services: list[str] = Field(default_factory=lambda: ["svc-a"])
+
     # Storage
     database_url: str = "postgresql://postgres:postgres@localhost:5432/opspilot"
     checkpoint_database_url: str = (

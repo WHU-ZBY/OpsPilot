@@ -31,8 +31,24 @@ from opspilot.agents.investigate import (
     default_investigator,
     dispatcher_node,
 )
+from opspilot.agents.plan import (
+    PlanDecision,
+    Planner,
+    PlanRoute,
+    default_planner,
+)
+from opspilot.agents.risk import (
+    ACTION_RISK_FLOOR,
+    RISK_ORDER,
+    grade_plan_risk,
+    max_risk,
+    risk_floor,
+    risk_rank,
+)
 
 __all__ = [
+    "ACTION_RISK_FLOOR",
+    "RISK_ORDER",
     "CompactionConfig",
     "ContextCompactor",
     "ContextValidationError",
@@ -49,13 +65,21 @@ __all__ = [
     "InvestigationConfig",
     "Investigator",
     "Observation",
+    "PlanDecision",
+    "PlanRoute",
+    "Planner",
     "ReActDecision",
     "default_compactor",
     "default_diagnoser",
     "default_investigator",
+    "default_planner",
     "dispatcher_node",
     "estimate_context_tokens",
+    "grade_plan_risk",
+    "max_risk",
     "resolve_payload_ref",
+    "risk_floor",
+    "risk_rank",
     "validate_context",
     "validate_grounding",
 ]

@@ -16,6 +16,7 @@ from opspilot.agents.investigate import (
     default_investigator,
     dispatcher_node,
 )
+from opspilot.agents.plan import Planner, default_planner
 from opspilot.graph import nodes
 from opspilot.state import IncidentState
 
@@ -41,10 +42,12 @@ def build_graph(
     investigator: Investigator | None = None,
     compactor: ContextCompactor | None = None,
     diagnoser: Diagnoser | None = None,
+    planner: Planner | None = None,
 ) -> SpineGraph:
     inv = investigator if investigator is not None else default_investigator()
     comp = compactor if compactor is not None else default_compactor()
     diag = diagnoser if diagnoser is not None else default_diagnoser()
+    plan = planner if planner is not None else default_planner()
     graph: SpineGraph = StateGraph(IncidentState)
     graph.add_node("ingest", nodes.ingest)
     graph.add_node("triage", nodes.triage)
@@ -52,7 +55,7 @@ def build_graph(
     graph.add_node("investigate", inv.investigate)
     graph.add_node("compact", comp.compact)
     graph.add_node("diagnose", diag.diagnose)
-    graph.add_node("plan", nodes.plan)
+    graph.add_node("plan", plan.plan)
     graph.add_node("gate", nodes.gate)
     graph.add_node("execute", nodes.execute)
     graph.add_node("verify", nodes.verify)
@@ -78,6 +81,12 @@ def build_graph(
                     "escalated": END,
                 },
             )
+        elif (source, target) == ("plan", "gate"):
+            graph.add_conditional_edges(
+                "plan",
+                plan.route,
+                {"gate": "gate", "escalated": END},
+            )
         else:
             graph.add_edge(source, target)
     graph.add_edge(NODE_ORDER[-1], END)
@@ -90,6 +99,7 @@ def compile_graph(
     investigator: Investigator | None = None,
     compactor: ContextCompactor | None = None,
     diagnoser: Diagnoser | None = None,
+    planner: Planner | None = None,
 ) -> SpineCompiledGraph:
     if checkpointer is None:
         checkpointer = MemorySaver()
@@ -97,4 +107,5 @@ def compile_graph(
         investigator=investigator,
         compactor=compactor,
         diagnoser=diagnoser,
+        planner=planner,
     ).compile(checkpointer=checkpointer)
