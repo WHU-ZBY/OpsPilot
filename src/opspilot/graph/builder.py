@@ -1,8 +1,6 @@
-"""Spine graph builder: ingest → fan-out → compact → diagnose gates → … → finalize."""
+"""Spine graph builder: ingest → fan-out → compact → diagnose gates → plan → HITL → finalize."""
 
 from __future__ import annotations
-
-from itertools import pairwise
 
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, StateGraph
@@ -11,6 +9,7 @@ from langgraph.types import Checkpointer
 
 from opspilot.agents.compact import ContextCompactor, default_compactor
 from opspilot.agents.diagnose import Diagnoser, default_diagnoser
+from opspilot.agents.gate import apply_edit, gate, route_gate
 from opspilot.agents.investigate import (
     Investigator,
     default_investigator,
@@ -32,6 +31,7 @@ NODE_ORDER: tuple[str, ...] = (
     "diagnose",
     "plan",
     "gate",
+    "apply_edit",
     "execute",
     "verify",
     "finalize",
@@ -56,40 +56,49 @@ def build_graph(
     graph.add_node("compact", comp.compact)
     graph.add_node("diagnose", diag.diagnose)
     graph.add_node("plan", plan.plan)
-    graph.add_node("gate", nodes.gate)
+    graph.add_node("gate", gate)
+    graph.add_node("apply_edit", apply_edit)
     graph.add_node("execute", nodes.execute)
     graph.add_node("verify", nodes.verify)
     graph.add_node("finalize", nodes.finalize)
 
-    graph.add_edge(START, NODE_ORDER[0])
-    for source, target in pairwise(NODE_ORDER):
-        if (source, target) == ("dispatcher", "investigate"):
-            graph.add_conditional_edges("dispatcher", inv.dispatch, ["investigate"])
-        elif (source, target) == ("compact", "diagnose"):
-            graph.add_conditional_edges(
-                "compact",
-                comp.route,
-                {"diagnose": "diagnose", "escalated": END},
-            )
-        elif (source, target) == ("diagnose", "plan"):
-            graph.add_conditional_edges(
-                "diagnose",
-                diag.route,
-                {
-                    "plan": "plan",
-                    "dispatcher": "dispatcher",
-                    "escalated": END,
-                },
-            )
-        elif (source, target) == ("plan", "gate"):
-            graph.add_conditional_edges(
-                "plan",
-                plan.route,
-                {"gate": "gate", "escalated": END},
-            )
-        else:
-            graph.add_edge(source, target)
-    graph.add_edge(NODE_ORDER[-1], END)
+    graph.add_edge(START, "ingest")
+    graph.add_edge("ingest", "triage")
+    graph.add_edge("triage", "dispatcher")
+    graph.add_conditional_edges("dispatcher", inv.dispatch, ["investigate"])
+    graph.add_edge("investigate", "compact")
+    graph.add_conditional_edges(
+        "compact",
+        comp.route,
+        {"diagnose": "diagnose", "escalated": END},
+    )
+    graph.add_conditional_edges(
+        "diagnose",
+        diag.route,
+        {
+            "plan": "plan",
+            "dispatcher": "dispatcher",
+            "escalated": END,
+        },
+    )
+    graph.add_conditional_edges(
+        "plan",
+        plan.route,
+        {"gate": "gate", "escalated": END},
+    )
+    graph.add_conditional_edges(
+        "gate",
+        route_gate,
+        {
+            "execute": "execute",
+            "apply_edit": "apply_edit",
+            "finalize": "finalize",
+        },
+    )
+    graph.add_edge("apply_edit", "gate")
+    graph.add_edge("execute", "verify")
+    graph.add_edge("verify", "finalize")
+    graph.add_edge("finalize", END)
     return graph
 
 

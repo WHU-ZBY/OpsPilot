@@ -49,7 +49,7 @@ class Hypothesis(BaseModel):
 class ActionPlan(BaseModel):
     """A structured remediation plan with risk grade (interface 7.2)."""
 
-    action_id: str
+    action_id: str = Field(min_length=1)
     params: dict[str, str] = Field(default_factory=dict)
     risk_level: RiskLevel
     dry_run_ok: bool = False
@@ -60,7 +60,7 @@ class ActionPlan(BaseModel):
 class ApprovalDecision(BaseModel):
     """A human (or auto) approval decision (design 11 §6.2)."""
 
-    action: Literal["approve", "edit", "reject"]
+    action: Literal["approve", "edit", "reject", "escalate"]
     by: str
     ts: datetime
     edits: dict[str, str] | None = None

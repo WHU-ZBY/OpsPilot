@@ -3,11 +3,8 @@
 from __future__ import annotations
 
 import math
-import re
 from collections.abc import Mapping, Sequence
 from typing import Protocol
-
-import asyncpg
 
 from opspilot.rag.permissions import (
     PermissionFilter,
@@ -16,6 +13,7 @@ from opspilot.rag.permissions import (
 )
 from opspilot.rag.schemas import Chunk, ChunkHit, ChunkRole
 from opspilot.rag.text import tokenize
+from opspilot.storage.sql import AsyncpgSqlExecutor, SqlExecutor, bind_named_params
 
 
 class RagStore(Protocol):
@@ -38,14 +36,6 @@ class RagStore(Protocol):
         parent_id: str,
         predicate: PermissionFilter,
     ) -> ChunkHit | None: ...
-
-
-class SqlExecutor(Protocol):
-    async def fetch(
-        self,
-        sql: str,
-        params: Mapping[str, object],
-    ) -> list[Mapping[str, object]]: ...
 
 
 def _chunk_to_hit(chunk: Chunk, score: float) -> ChunkHit:
@@ -177,49 +167,6 @@ class PostgresRagStore:
             params,
         )
         return _row_to_hit(rows[0]) if rows else None
-
-
-class AsyncpgSqlExecutor:
-    """Executes named-parameter SQL via asyncpg, binding :name placeholders per call."""
-
-    def __init__(self, dsn: str) -> None:
-        self._dsn = dsn
-
-    async def fetch(
-        self,
-        sql: str,
-        params: Mapping[str, object],
-    ) -> list[Mapping[str, object]]:
-        bound_sql, values = bind_named_params(sql, params)
-        connection = await asyncpg.connect(self._dsn)
-        try:
-            rows = await connection.fetch(bound_sql, *values)
-        finally:
-            await connection.close()
-        return [dict(row) for row in rows]
-
-
-_NAMED_PARAM_RE = re.compile(r"(?<!:):([A-Za-z_][A-Za-z0-9_]*)")
-
-
-def bind_named_params(
-    sql: str,
-    params: Mapping[str, object],
-) -> tuple[str, list[object]]:
-    """Convert :name placeholders to $N positional params preserving first-use order."""
-    positions: dict[str, int] = {}
-    values: list[object] = []
-
-    def replace(match: re.Match[str]) -> str:
-        name = match.group(1)
-        if name not in params:
-            raise KeyError(f"missing SQL param: {name}")
-        if name not in positions:
-            positions[name] = len(values) + 1
-            values.append(params[name])
-        return f"${positions[name]}"
-
-    return _NAMED_PARAM_RE.sub(replace, sql), values
 
 
 def _row_to_hit(row: Mapping[str, object]) -> ChunkHit:

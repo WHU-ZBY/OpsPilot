@@ -5,7 +5,7 @@ description = "LangGraph-based AIOps multi-agent system"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
-    "langgraph>=1.2,<2",
+    "langgraph>=1.2.12,<2",
     "langgraph-checkpoint-postgres>=3.2,<4",
     "litellm>=1.110,<2",
     "pydantic>=2.14,<3",
@@ -35,6 +35,7 @@ dev = [
     "respx>=0.23,<1",
     "openai>=3.57,<4",
     "types-jsonschema>=4.26.0.20261006",
+    "testcontainers[postgres]>=4.15.0",
 ]
 
 [build-system]

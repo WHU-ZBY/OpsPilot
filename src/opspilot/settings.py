@@ -61,11 +61,20 @@ class Settings(BaseSettings):
     rag_principal_roles: list[str] = Field(default_factory=lambda: ["oncall"])
     rag_allowed_services: list[str] = Field(default_factory=lambda: ["svc-a"])
 
+    # HITL approvals + sweeper (T07)
+    approval_sla_l1_s: float = Field(default=1800.0, gt=0)
+    approval_sla_l2_s: float = Field(default=900.0, gt=0)
+    sweeper_interval_s: float = Field(default=5.0, gt=0)
+    sweeper_batch_limit: int = Field(default=100, ge=1)
+
     # Storage
     database_url: str = "postgresql://postgres:postgres@localhost:5432/opspilot"
     checkpoint_database_url: str = (
         "postgresql://postgres:postgres@localhost:5432/opspilot_checkpoint"
     )
+    checkpoint_schema: str = "langgraph"
+    checkpoint_pool_min_size: int = Field(default=1, ge=0)
+    checkpoint_pool_max_size: int = Field(default=10, ge=1)
     redis_url: str = "redis://localhost:6379/0"
 
 

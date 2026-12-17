@@ -2,17 +2,12 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
-
 from opspilot.models import (
-    ApprovalDecision,
     ExecutionResult,
     TriageResult,
     VerificationResult,
 )
 from opspilot.state import IncidentState
-
-STUB_TS = datetime(2026, 12, 13, 8, 0, tzinfo=UTC)
 
 
 def ingest(state: IncidentState) -> IncidentState:
@@ -29,14 +24,6 @@ def triage(state: IncidentState) -> IncidentState:
         ),
         "status": "investigating",
     }
-
-
-def gate(state: IncidentState) -> IncidentState:
-    plan = state.get("plan")
-    if plan is not None:
-        plan = plan.model_copy(update={"status": "approved"})
-    approval = ApprovalDecision(action="approve", by="auto", ts=STUB_TS)
-    return {"plan": plan, "approval": approval, "status": "executing"}
 
 
 def execute(state: IncidentState) -> IncidentState:
@@ -63,4 +50,6 @@ def verify(state: IncidentState) -> IncidentState:
 
 def finalize(state: IncidentState) -> IncidentState:
     incident_id = state.get("incident_id", "inc-1")
-    return {"status": "done", "audit_ref": f"audit-{incident_id}"}
+    status = state.get("status")
+    terminal = status if status in ("done", "escalated", "failed") else "done"
+    return {"status": terminal, "audit_ref": f"audit-{incident_id}"}

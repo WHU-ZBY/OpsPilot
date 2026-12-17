@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from itertools import count
@@ -27,7 +28,9 @@ from opspilot.api.schemas import (
 )
 from opspilot.graph import SpineCompiledGraph, compile_graph, run_incident
 from opspilot.models import Severity
+from opspilot.settings import get_settings
 from opspilot.state import IncidentState
+from opspilot.storage.checkpoint import open_postgres_checkpointer
 
 
 @dataclass
@@ -74,11 +77,36 @@ def _title_for(alert: AlertEvent) -> str:
 
 
 def create_app(graph: SpineCompiledGraph | None = None) -> FastAPI:
-    app = FastAPI(title="OpsPilot API", version="0.1.0")
     broker = EventBroker()
-    compiled_graph = graph if graph is not None else compile_graph()
     incidents: dict[str, IncidentRecord] = {}
     alert_ids = count(10241)
+    graphs: dict[str, SpineCompiledGraph | None] = {"current": graph}
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        if graphs["current"] is not None:
+            yield
+            return
+        settings = get_settings()
+        async with open_postgres_checkpointer(
+            settings.checkpoint_database_url,
+            schema=settings.checkpoint_schema,
+            min_size=settings.checkpoint_pool_min_size,
+            max_size=settings.checkpoint_pool_max_size,
+        ) as saver:
+            graphs["current"] = compile_graph(checkpointer=saver)
+            try:
+                yield
+            finally:
+                graphs["current"] = None
+
+    app = FastAPI(title="OpsPilot API", version="0.1.0", lifespan=lifespan)
+
+    def current_graph() -> SpineCompiledGraph:
+        compiled = graphs["current"]
+        if compiled is None:
+            raise RuntimeError("graph is not initialized")
+        return compiled
 
     @app.post(
         "/api/v1/ingest/alerts",
@@ -106,7 +134,7 @@ def create_app(graph: SpineCompiledGraph | None = None) -> FastAPI:
                 "state_version": 0,
             }
             await run_incident(
-                compiled_graph,
+                current_graph(),
                 initial_state,
                 _make_status_callback(record, broker),
             )
@@ -138,7 +166,7 @@ def create_app(graph: SpineCompiledGraph | None = None) -> FastAPI:
         if record is None:
             return _error(404, "ERR_NOT_FOUND", f"incident {incident_id} not found")
 
-        snapshot = compiled_graph.get_state(
+        snapshot = current_graph().get_state(
             {"configurable": {"thread_id": record.thread_id}}
         )
         values: dict[str, Any] = snapshot.values

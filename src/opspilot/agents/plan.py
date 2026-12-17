@@ -194,6 +194,7 @@ class Planner:
         return {
             "plan": action_plan,
             "risk_level": risk_level,
+            "status": "awaiting_approval" if risk_level != "L0" else "diagnosed",
             "token_spent": result.tokens,
             "evidence": playbook_evidence,
         }
