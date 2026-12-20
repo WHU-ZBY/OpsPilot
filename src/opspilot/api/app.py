@@ -26,11 +26,13 @@ from opspilot.api.schemas import (
     IngestResult,
     IngestSummary,
 )
+from opspilot.executor import ensure_executions_schema
 from opspilot.graph import SpineCompiledGraph, compile_graph, run_incident
 from opspilot.models import Severity
 from opspilot.settings import get_settings
 from opspilot.state import IncidentState
 from opspilot.storage.checkpoint import open_postgres_checkpointer
+from opspilot.storage.sql import AsyncpgSqlExecutor
 
 
 @dataclass
@@ -88,6 +90,7 @@ def create_app(graph: SpineCompiledGraph | None = None) -> FastAPI:
             yield
             return
         settings = get_settings()
+        await ensure_executions_schema(AsyncpgSqlExecutor(settings.database_url))
         async with open_postgres_checkpointer(
             settings.checkpoint_database_url,
             schema=settings.checkpoint_schema,

@@ -13,7 +13,7 @@ from langgraph.types import Command
 
 from opspilot.agents.gate import EditValidationError, build_edited_plan
 from opspilot.graph.builder import SpineCompiledGraph
-from opspilot.models import ActionPlan, ApprovalDecision, RiskLevel
+from opspilot.models import ActionPlan, ApprovalDecision, RiskLevel, plan_id_for
 from opspilot.settings import Settings
 from opspilot.state import IncidentState
 from opspilot.storage.approvals import (
@@ -87,11 +87,6 @@ class DecisionOutcome:
     incident_status: str
     resumed: bool
     next_approval: ApprovalRecord | None = None
-
-
-def plan_id_for(incident_id: str, plan_version: int) -> str:
-    """Deterministic plan identifier tying an approval to incident + plan version."""
-    return str(uuid.uuid5(uuid.NAMESPACE_URL, f"opspilot:plan:{incident_id}:{plan_version}"))
 
 
 def thread_config(thread_id: str) -> RunnableConfig:

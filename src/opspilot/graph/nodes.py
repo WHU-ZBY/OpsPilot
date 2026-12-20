@@ -2,11 +2,7 @@
 
 from __future__ import annotations
 
-from opspilot.models import (
-    ExecutionResult,
-    TriageResult,
-    VerificationResult,
-)
+from opspilot.models import TriageResult
 from opspilot.state import IncidentState
 
 
@@ -23,28 +19,6 @@ def triage(state: IncidentState) -> IncidentState:
             confidence=0.9,
         ),
         "status": "investigating",
-    }
-
-
-def execute(state: IncidentState) -> IncidentState:
-    plan = state.get("plan")
-    action_id = plan.action_id if plan is not None else "stub-action"
-    incident_id = state.get("incident_id", "inc-1")
-    return {
-        "execution": ExecutionResult(
-            status="succeeded",
-            action_id=action_id,
-            attempt=1,
-            idempotency_key=f"{incident_id}:{action_id}:1",
-        ),
-        "status": "verifying",
-    }
-
-
-def verify(state: IncidentState) -> IncidentState:
-    return {
-        "verification": VerificationResult(status="recovered", detail="stub verification"),
-        "status": "done",
     }
 
 

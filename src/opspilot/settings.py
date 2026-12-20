@@ -67,6 +67,12 @@ class Settings(BaseSettings):
     sweeper_interval_s: float = Field(default=5.0, gt=0)
     sweeper_batch_limit: int = Field(default=100, ge=1)
 
+    # Executor + sandbox (T08)
+    exec_allowed_services: list[str] = Field(default_factory=lambda: ["svc-a"])
+    exec_allowed_namespaces: list[str] = Field(default_factory=lambda: ["prod"])
+    exec_max_replicas: int = Field(default=10, ge=1)
+    exec_sandbox_timeout_s: float = Field(default=5.0, gt=0)
+
     # Storage
     database_url: str = "postgresql://postgres:postgres@localhost:5432/opspilot"
     checkpoint_database_url: str = (

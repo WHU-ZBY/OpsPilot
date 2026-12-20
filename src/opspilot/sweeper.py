@@ -19,6 +19,7 @@ from opspilot.approvals import (
     SlaPolicy,
     approval_updated_event,
 )
+from opspilot.executor import ensure_executions_schema
 from opspilot.graph.builder import compile_graph
 from opspilot.models import ApprovalDecision
 from opspilot.settings import Settings, get_settings
@@ -157,6 +158,7 @@ async def sweep_forever(
 async def _open_sweeper(settings: Settings) -> AsyncIterator[Sweeper]:
     executor = AsyncpgSqlExecutor(settings.database_url)
     await ensure_approvals_schema(executor)
+    await ensure_executions_schema(executor)
     store = PostgresApprovalStore(executor)
     policy = SlaPolicy.from_settings(settings)
     async with open_postgres_checkpointer(

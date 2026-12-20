@@ -16,6 +16,13 @@ from opspilot.agents.investigate import (
     dispatcher_node,
 )
 from opspilot.agents.plan import Planner, default_planner
+from opspilot.executor import (
+    ClusterRecoveryProbe,
+    Executor,
+    RollbackHandler,
+    Verifier,
+    default_executor,
+)
 from opspilot.graph import nodes
 from opspilot.state import IncidentState
 
@@ -34,6 +41,7 @@ NODE_ORDER: tuple[str, ...] = (
     "apply_edit",
     "execute",
     "verify",
+    "rollback",
     "finalize",
 )
 
@@ -43,11 +51,27 @@ def build_graph(
     compactor: ContextCompactor | None = None,
     diagnoser: Diagnoser | None = None,
     planner: Planner | None = None,
+    executor: Executor | None = None,
+    verifier: Verifier | None = None,
+    rollback: RollbackHandler | None = None,
 ) -> SpineGraph:
     inv = investigator if investigator is not None else default_investigator()
     comp = compactor if compactor is not None else default_compactor()
     diag = diagnoser if diagnoser is not None else default_diagnoser()
     plan = planner if planner is not None else default_planner()
+    exec_node = executor if executor is not None else default_executor()
+    ver = (
+        verifier
+        if verifier is not None
+        else Verifier(ClusterRecoveryProbe(exec_node.sandbox))
+    )
+    rb = (
+        rollback
+        if rollback is not None
+        else RollbackHandler(
+            exec_node.sandbox, store=exec_node.store, audit=exec_node.audit
+        )
+    )
     graph: SpineGraph = StateGraph(IncidentState)
     graph.add_node("ingest", nodes.ingest)
     graph.add_node("triage", nodes.triage)
@@ -58,8 +82,9 @@ def build_graph(
     graph.add_node("plan", plan.plan)
     graph.add_node("gate", gate)
     graph.add_node("apply_edit", apply_edit)
-    graph.add_node("execute", nodes.execute)
-    graph.add_node("verify", nodes.verify)
+    graph.add_node("execute", exec_node.execute)
+    graph.add_node("verify", ver.verify)
+    graph.add_node("rollback", rb.rollback)
     graph.add_node("finalize", nodes.finalize)
 
     graph.add_edge(START, "ingest")
@@ -96,8 +121,17 @@ def build_graph(
         },
     )
     graph.add_edge("apply_edit", "gate")
-    graph.add_edge("execute", "verify")
-    graph.add_edge("verify", "finalize")
+    graph.add_conditional_edges(
+        "execute",
+        exec_node.route,
+        {"verify": "verify", "finalize": "finalize"},
+    )
+    graph.add_conditional_edges(
+        "verify",
+        ver.route,
+        {"finalize": "finalize", "rollback": "rollback"},
+    )
+    graph.add_edge("rollback", "finalize")
     graph.add_edge("finalize", END)
     return graph
 
@@ -109,6 +143,9 @@ def compile_graph(
     compactor: ContextCompactor | None = None,
     diagnoser: Diagnoser | None = None,
     planner: Planner | None = None,
+    executor: Executor | None = None,
+    verifier: Verifier | None = None,
+    rollback: RollbackHandler | None = None,
 ) -> SpineCompiledGraph:
     if checkpointer is None:
         checkpointer = MemorySaver()
@@ -117,4 +154,7 @@ def compile_graph(
         compactor=compactor,
         diagnoser=diagnoser,
         planner=planner,
+        executor=executor,
+        verifier=verifier,
+        rollback=rollback,
     ).compile(checkpointer=checkpointer)

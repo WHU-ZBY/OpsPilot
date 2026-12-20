@@ -14,6 +14,7 @@ from opspilot.models.domain import (
     SourceType,
     TriageResult,
     VerificationResult,
+    plan_id_for,
 )
 from opspilot.models.gateway import (
     ChatFn,
@@ -56,4 +57,5 @@ __all__ = [
     "Tier",
     "TriageResult",
     "VerificationResult",
+    "plan_id_for",
 ]

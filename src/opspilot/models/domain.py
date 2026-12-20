@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import uuid
 from datetime import datetime
 from typing import Literal
 
@@ -80,7 +81,7 @@ class ContextState(BaseModel):
 class ExecutionResult(BaseModel):
     """Outcome of an idempotent execution attempt (interface 7.2)."""
 
-    status: Literal["succeeded", "failed", "skipped"]
+    status: Literal["succeeded", "failed", "rolled_back", "skipped"]
     action_id: str
     attempt: int = 1
     result: dict[str, object] = Field(default_factory=dict)
@@ -102,6 +103,11 @@ class NodeError(BaseModel):
     kind: str = "error"
 
 
+def plan_id_for(incident_id: str, plan_version: int) -> str:
+    """Deterministic plan identifier tying plans/approvals/executions to a version."""
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, f"opspilot:plan:{incident_id}:{plan_version}"))
+
+
 __all__ = [
     "ActionPlan",
     "AgentName",
@@ -116,4 +122,5 @@ __all__ = [
     "SourceType",
     "TriageResult",
     "VerificationResult",
+    "plan_id_for",
 ]
