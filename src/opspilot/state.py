@@ -14,6 +14,7 @@ from opspilot.models import (
     ExecutionResult,
     Hypothesis,
     NodeError,
+    RetrospectiveReport,
     RiskLevel,
     TriageResult,
     VerificationResult,
@@ -81,6 +82,7 @@ class IncidentState(TypedDict, total=False):
     status: IncidentStatus
     errors: Annotated[list[NodeError], operator.add]
     audit_ref: str | None
+    report: RetrospectiveReport | None
 
 
 __all__ = [

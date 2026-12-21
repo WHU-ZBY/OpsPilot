@@ -12,6 +12,7 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.types import Command
 
 from opspilot.agents.gate import EditValidationError, build_edited_plan
+from opspilot.auditor import AuditLogger
 from opspilot.graph.builder import SpineCompiledGraph
 from opspilot.models import ActionPlan, ApprovalDecision, RiskLevel, plan_id_for
 from opspilot.settings import Settings
@@ -121,12 +122,14 @@ class ApprovalService:
         *,
         graph: SpineCompiledGraph | None = None,
         publisher: EventPublisher | None = None,
+        auditor: AuditLogger | None = None,
         clock: Clock | None = None,
         policy: SlaPolicy | None = None,
     ) -> None:
         self._store = store
         self._graph = graph
         self._publisher = publisher
+        self._auditor = auditor
         self._clock = clock if clock is not None else _utc_now
         self._policy = policy if policy is not None else SlaPolicy()
 
@@ -219,7 +222,16 @@ class ApprovalService:
         if record is None:
             raise ApprovalNotFoundError(f"approval {approval_id} not found")
         if decision.action == "edit":
-            await self._validate_edit(record, decision)
+            try:
+                await self._validate_edit(record, decision)
+            except ApprovalEditError as exc:
+                await self._log_audit(
+                    "approval.edit_rejected",
+                    decision.by,
+                    record.incident_id,
+                    {"approval_id": record.id, "reason": str(exc)},
+                )
+                raise
         payload: dict[str, object] | None = None
         if reason or decision.edits is not None:
             payload = {}
@@ -244,6 +256,23 @@ class ApprovalService:
         await self._graph.ainvoke(Command(resume=decision), config=config)
         state, paused = await self._settle_pause(config)
         incident_status = str(state.get("status", ""))
+        audit_payload: dict[str, object] = {
+            "approval_id": updated.id,
+            "plan_id": updated.plan_id,
+            "decision": decision.action,
+            "version": updated.version,
+            "expected_version": expected_version,
+        }
+        if reason:
+            audit_payload["reason"] = reason
+        if decision.edits is not None:
+            audit_payload["edits"] = dict(decision.edits)
+        await self._log_audit(
+            f"approval.{decision.action}",
+            decision.by,
+            updated.incident_id,
+            audit_payload,
+        )
         self._emit("approval.updated", approval_updated_event(updated, now=self._clock()))
         next_approval = (
             await self._open_for_state(updated.incident_id, state) if paused else None
@@ -263,6 +292,12 @@ class ApprovalService:
         if getattr(snapshot, "interrupts", ()):
             await self._graph.ainvoke(Command(resume=decision), config=config)
             snapshot = await self._graph.aget_state(config)
+        await self._log_audit(
+            f"approval.{decision.action}",
+            decision.by,
+            incident_id,
+            {"decision": decision.action},
+        )
         return cast(IncidentState, snapshot.values)
 
     async def _validate_edit(
@@ -296,6 +331,23 @@ class ApprovalService:
     def _emit(self, event: str, data: dict[str, Any]) -> None:
         if self._publisher is not None:
             self._publisher(event, data)
+
+    async def _log_audit(
+        self,
+        action: str,
+        actor: str,
+        incident_id: str,
+        payload: dict[str, object],
+    ) -> None:
+        if self._auditor is not None:
+            await self._auditor.log(
+                action=action,
+                actor=actor,
+                incident_id=incident_id,
+                thread_id=incident_id,
+                payload=payload,
+                ts=self._clock(),
+            )
 
     async def _settle_pause(self, config: RunnableConfig) -> tuple[IncidentState, bool]:
         if self._graph is None:

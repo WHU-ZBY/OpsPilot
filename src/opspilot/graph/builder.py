@@ -23,6 +23,7 @@ from opspilot.executor import (
     Verifier,
     default_executor,
 )
+from opspilot.finalize import Finalizer, default_finalizer
 from opspilot.graph import nodes
 from opspilot.state import IncidentState
 
@@ -54,6 +55,7 @@ def build_graph(
     executor: Executor | None = None,
     verifier: Verifier | None = None,
     rollback: RollbackHandler | None = None,
+    finalizer: Finalizer | None = None,
 ) -> SpineGraph:
     inv = investigator if investigator is not None else default_investigator()
     comp = compactor if compactor is not None else default_compactor()
@@ -72,6 +74,7 @@ def build_graph(
             exec_node.sandbox, store=exec_node.store, audit=exec_node.audit
         )
     )
+    fin = finalizer if finalizer is not None else default_finalizer()
     graph: SpineGraph = StateGraph(IncidentState)
     graph.add_node("ingest", nodes.ingest)
     graph.add_node("triage", nodes.triage)
@@ -85,7 +88,7 @@ def build_graph(
     graph.add_node("execute", exec_node.execute)
     graph.add_node("verify", ver.verify)
     graph.add_node("rollback", rb.rollback)
-    graph.add_node("finalize", nodes.finalize)
+    graph.add_node("finalize", fin.finalize)
 
     graph.add_edge(START, "ingest")
     graph.add_edge("ingest", "triage")
@@ -146,6 +149,7 @@ def compile_graph(
     executor: Executor | None = None,
     verifier: Verifier | None = None,
     rollback: RollbackHandler | None = None,
+    finalizer: Finalizer | None = None,
 ) -> SpineCompiledGraph:
     if checkpointer is None:
         checkpointer = MemorySaver()
@@ -157,4 +161,5 @@ def compile_graph(
         executor=executor,
         verifier=verifier,
         rollback=rollback,
+        finalizer=finalizer,
     ).compile(checkpointer=checkpointer)

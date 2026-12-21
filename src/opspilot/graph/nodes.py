@@ -20,10 +20,3 @@ def triage(state: IncidentState) -> IncidentState:
         ),
         "status": "investigating",
     }
-
-
-def finalize(state: IncidentState) -> IncidentState:
-    incident_id = state.get("incident_id", "inc-1")
-    status = state.get("status")
-    terminal = status if status in ("done", "escalated", "failed") else "done"
-    return {"status": terminal, "audit_ref": f"audit-{incident_id}"}

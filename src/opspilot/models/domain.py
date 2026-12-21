@@ -103,6 +103,27 @@ class NodeError(BaseModel):
     kind: str = "error"
 
 
+class RetrospectiveReport(BaseModel):
+    """Final retrospective report built by finalize (FR-9; design 04 §3.2)."""
+
+    incident_id: str
+    thread_id: str = ""
+    status: Literal["done", "escalated", "failed"]
+    summary: str
+    root_cause: Hypothesis | None = None
+    confidence: float = Field(default=0.0, ge=0, le=1)
+    evidence_ids: list[str] = Field(default_factory=list)
+    evidence_sources: list[str] = Field(default_factory=list)
+    plan: ActionPlan | None = None
+    approval: ApprovalDecision | None = None
+    execution: ExecutionResult | None = None
+    verification: VerificationResult | None = None
+    errors: list[NodeError] = Field(default_factory=list)
+    memory_refs: list[str] = Field(default_factory=list)
+    audit_ref: str | None = None
+    generated_at: datetime
+
+
 def plan_id_for(incident_id: str, plan_version: int) -> str:
     """Deterministic plan identifier tying plans/approvals/executions to a version."""
     return str(uuid.uuid5(uuid.NAMESPACE_URL, f"opspilot:plan:{incident_id}:{plan_version}"))
@@ -117,6 +138,7 @@ __all__ = [
     "ExecutionResult",
     "Hypothesis",
     "NodeError",
+    "RetrospectiveReport",
     "RiskLevel",
     "Severity",
     "SourceType",

@@ -10,7 +10,12 @@ from datetime import UTC, datetime
 from typing import Literal
 
 from opspilot.agents.risk import risk_rank
-from opspilot.executor.audit import AuditEntry, AuditSink, LoggingAuditSink
+from opspilot.auditor import (
+    AuditEntry,
+    AuditSink,
+    AuditWriteError,
+    default_auditor,
+)
 from opspilot.executor.catalog import (
     build_execute_guard,
     impact_for,
@@ -138,15 +143,17 @@ class Executor:
         async with self._lock_for(key):
             existing = await self._store.get(key)
             if existing is not None:
-                return self._reuse(state, existing)
+                return await self._reuse(state, existing)
             dry = self.dry_run(plan)
             if not dry.ok:
                 code = dry.code or "SEC_DEPUTY"
-                self._emit(
+                audit_error = await self._emit_checked(
                     "execute_rejected",
                     incident_id,
                     {"action_id": plan.action_id, "code": code, "reason": dry.reason},
                 )
+                if audit_error is not None:
+                    return {"status": "escalated", "errors": [audit_error]}
                 return {
                     "status": "escalated",
                     "errors": [
@@ -166,10 +173,28 @@ class Executor:
                 started_at=started,
                 finished_at=None,
             )
+            try:
+                await self._emit(
+                    "execution_requested",
+                    incident_id,
+                    {
+                        "idempotency_key": key,
+                        "action_id": plan.action_id,
+                        "attempt": attempt,
+                        "impact": dry.impact,
+                    },
+                )
+            except AuditWriteError as exc:
+                return {
+                    "status": "escalated",
+                    "errors": [
+                        NodeError(node="execute", kind="ERR_AUDIT", message=str(exc))
+                    ],
+                }
             if not await self._store.claim(record):
                 existing = await self._store.get(key)
                 if existing is not None:
-                    return self._reuse(state, existing)
+                    return await self._reuse(state, existing)
                 return self._failure("ERR_EXEC", "execution claim failed")
             try:
                 result = await self._sandbox.run(plan.action_id, dry.params, key)
@@ -195,7 +220,10 @@ class Executor:
                     result=payload,
                     idempotency_key=key,
                 )
-                self._emit(
+                errors = [
+                    NodeError(node="execute", kind=exc.code, message=str(exc))
+                ]
+                audit_error = await self._emit_checked(
                     "execution_rolled_back",
                     incident_id,
                     {
@@ -205,12 +233,12 @@ class Executor:
                         "rollback": rollback,
                     },
                 )
+                if audit_error is not None:
+                    errors.append(audit_error)
                 return {
                     "execution": execution,
                     "status": "escalated",
-                    "errors": [
-                        NodeError(node="execute", kind=exc.code, message=str(exc))
-                    ],
+                    "errors": errors,
                 }
             await self._store.finish(
                 key,
@@ -225,16 +253,25 @@ class Executor:
                 result=result,
                 idempotency_key=key,
             )
-            self._emit(
-                "executed",
-                incident_id,
-                {
-                    "idempotency_key": key,
-                    "action_id": plan.action_id,
-                    "attempt": attempt,
-                    "impact": dry.impact,
-                },
-            )
+            try:
+                await self._emit(
+                    "executed",
+                    incident_id,
+                    {
+                        "idempotency_key": key,
+                        "action_id": plan.action_id,
+                        "attempt": attempt,
+                        "impact": dry.impact,
+                    },
+                )
+            except AuditWriteError as exc:
+                return {
+                    "execution": execution,
+                    "status": "escalated",
+                    "errors": [
+                        NodeError(node="execute", kind="ERR_AUDIT", message=str(exc))
+                    ],
+                }
             return {"execution": execution, "status": "verifying"}
 
     def route(self, state: IncidentState) -> ExecuteRoute:
@@ -243,9 +280,11 @@ class Executor:
             return "verify"
         return "finalize"
 
-    def _reuse(self, state: IncidentState, record: ExecutionRecord) -> IncidentState:
+    async def _reuse(
+        self, state: IncidentState, record: ExecutionRecord
+    ) -> IncidentState:
         incident_id = state.get("incident_id", "")
-        self._emit(
+        audit_error = await self._emit_checked(
             "execution_reused",
             incident_id,
             {
@@ -254,6 +293,8 @@ class Executor:
                 "status": record.status,
             },
         )
+        if audit_error is not None:
+            return {"status": "escalated", "errors": [audit_error]}
         if record.status == "succeeded":
             exec_status: Literal["succeeded", "failed", "rolled_back", "skipped"] = (
                 "succeeded"
@@ -299,11 +340,20 @@ class Executor:
             self._locks[key] = lock
         return lock
 
-    def _emit(
+    async def _emit_checked(
+        self, action: str, incident_id: str, payload: dict[str, object]
+    ) -> NodeError | None:
+        try:
+            await self._emit(action, incident_id, payload)
+        except AuditWriteError as exc:
+            return NodeError(node="execute", kind="ERR_AUDIT", message=str(exc))
+        return None
+
+    async def _emit(
         self, action: str, incident_id: str, payload: dict[str, object]
     ) -> None:
         if self._audit is not None:
-            self._audit.record(
+            await self._audit.record(
                 AuditEntry(
                     action=action,
                     actor="system",
@@ -344,7 +394,7 @@ def default_executor(settings: Settings | None = None) -> Executor:
         allowed_services=cfg.exec_allowed_services,
         allowed_namespaces=cfg.exec_allowed_namespaces,
         max_replicas=cfg.exec_max_replicas,
-        audit=LoggingAuditSink(),
+        audit=default_auditor(cfg),
     )
 
 

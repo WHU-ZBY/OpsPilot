@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal, Protocol
 
-from opspilot.executor.audit import AuditEntry, AuditSink
+from opspilot.auditor import AuditEntry, AuditSink, AuditWriteError
 from opspilot.executor.catalog import rollback_policy_for
 from opspilot.executor.sandbox import SimulatedSandbox
 from opspilot.executor.store import ExecutionStore
@@ -139,31 +139,39 @@ class RollbackHandler:
                 result=result,
                 finished_at=now,
             )
-        self._emit(
-            "rollback_completed",
-            state.get("incident_id", ""),
-            {
-                "idempotency_key": execution.idempotency_key,
-                "action_id": plan.action_id,
-                "rollback": rollback,
-            },
-        )
-        updates: IncidentState = {"execution": updated, "status": "escalated"}
+        errors: list[NodeError] = []
+        try:
+            await self._emit(
+                "rollback_completed",
+                state.get("incident_id", ""),
+                {
+                    "idempotency_key": execution.idempotency_key,
+                    "action_id": plan.action_id,
+                    "rollback": rollback,
+                },
+            )
+        except AuditWriteError as exc:
+            errors.append(
+                NodeError(node="rollback", kind="ERR_AUDIT", message=str(exc))
+            )
         if rollback_policy == "restore_snapshot" and not restored:
-            updates["errors"] = [
+            errors.append(
                 NodeError(
                     node="rollback",
                     kind="ERR_ROLLBACK",
                     message="pre-execution snapshot not available",
                 )
-            ]
+            )
+        updates: IncidentState = {"execution": updated, "status": "escalated"}
+        if errors:
+            updates["errors"] = errors
         return updates
 
-    def _emit(
+    async def _emit(
         self, action: str, incident_id: str, payload: dict[str, object]
     ) -> None:
         if self._audit is not None:
-            self._audit.record(
+            await self._audit.record(
                 AuditEntry(
                     action=action,
                     actor="system",

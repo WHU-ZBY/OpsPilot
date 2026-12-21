@@ -1,8 +1,9 @@
 """Idempotent execution: guard/dry-run, sandbox, executed_store, verifier and rollback."""
 
-from opspilot.executor.audit import (
+from opspilot.auditor import (
     AuditEntry,
     AuditSink,
+    AuditWriteError,
     InMemoryAuditSink,
     LoggingAuditSink,
 )
@@ -72,6 +73,7 @@ __all__ = [
     "ActionHandler",
     "AuditEntry",
     "AuditSink",
+    "AuditWriteError",
     "ClusterRecoveryProbe",
     "DryRunResult",
     "ExecuteRoute",

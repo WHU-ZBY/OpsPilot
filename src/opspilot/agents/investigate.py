@@ -16,6 +16,7 @@ from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Send
 from pydantic import BaseModel, Field, model_validator
 
+from opspilot.auditor import default_auditor
 from opspilot.models import AgentName, Evidence, SourceType, TriageResult
 from opspilot.models.gateway import GatewayError, ModelGateway, Tier
 from opspilot.settings import Settings, get_settings
@@ -422,7 +423,9 @@ def default_investigator(settings: Settings | None = None) -> Investigator:
     )
     return Investigator(
         gateway=ModelGateway(cfg),
-        tools=build_readonly_registry(default_readonly_sources(cfg)),
+        tools=build_readonly_registry(
+            default_readonly_sources(cfg), audit=default_auditor(cfg)
+        ),
         config=config,
     )
 

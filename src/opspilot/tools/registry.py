@@ -10,6 +10,7 @@ from dataclasses import dataclass
 
 import structlog
 
+from opspilot.auditor import AuditLogger, AuditWriteError
 from opspilot.models import SourceType
 from opspilot.tools.guard import PolicyError, ToolGuard
 from opspilot.tools.spec import (
@@ -35,9 +36,11 @@ class _Entry:
 class ToolRegistry:
     """Registers whitelisted tools and runs them through the guard with isolation."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, audit: AuditLogger | None = None) -> None:
         self._entries: dict[str, _Entry] = {}
         self._guard = ToolGuard()
+        self._audit = audit
+        self._pending_audits: list[tuple[str, dict[str, object]]] = []
 
     def register(
         self,
@@ -62,6 +65,20 @@ class ToolRegistry:
         return self._entries[tool].source
 
     async def invoke(
+        self,
+        tool: str,
+        args: object = None,
+        *,
+        call_id: str | None = None,
+        trace_id: str | None = None,
+    ) -> ToolResult:
+        result = await self._invoke_guarded(
+            tool, args, call_id=call_id, trace_id=trace_id
+        )
+        await self._audit_call(result, tool, trace_id)
+        return result
+
+    async def _invoke_guarded(
         self,
         tool: str,
         args: object = None,
@@ -164,6 +181,46 @@ class ToolRegistry:
             degraded=False,
             error=None,
         )
+
+
+    async def _audit_call(
+        self, result: ToolResult, tool: str, trace_id: str | None
+    ) -> None:
+        if self._audit is None:
+            return
+        await self._flush_audit_buffer()
+        payload: dict[str, object] = {
+            "tool": tool,
+            "call_id": result.call_id,
+            "ok": result.ok,
+            "degraded": result.degraded,
+            "error_code": result.error.code if result.error is not None else None,
+            "trace_id": trace_id,
+        }
+        try:
+            await self._audit.log(action="tool.call", actor="system", payload=payload)
+        except AuditWriteError as exc:
+            if len(self._pending_audits) >= 100:
+                self._pending_audits.pop(0)
+            self._pending_audits.append(("tool.call", payload))
+            logger.warning(
+                "tool_audit_buffered",
+                tool=tool,
+                call_id=result.call_id,
+                buffered=len(self._pending_audits),
+                error=str(exc),
+            )
+
+    async def _flush_audit_buffer(self) -> None:
+        if self._audit is None:
+            return
+        while self._pending_audits:
+            action, payload = self._pending_audits[0]
+            try:
+                await self._audit.log(action=action, actor="system", payload=payload)
+            except AuditWriteError:
+                return
+            self._pending_audits.pop(0)
 
 
 def _failure_result(

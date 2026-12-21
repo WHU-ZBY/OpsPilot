@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from opspilot.auditor import AuditLogger
 from opspilot.settings import Settings, get_settings
 from opspilot.tools.mcp_client import MCPClient, stdio_session_factory
 from opspilot.tools.readonly.git import StaticGitHistory
@@ -127,9 +128,13 @@ GIT_RECENT_CHANGES = ToolSpec(
 )
 
 
-def build_readonly_registry(sources: ReadonlySources) -> ToolRegistry:
+def build_readonly_registry(
+    sources: ReadonlySources,
+    *,
+    audit: AuditLogger | None = None,
+) -> ToolRegistry:
     """Register all read-only tools (MCP prometheus + native loki/topology/git)."""
-    registry = ToolRegistry()
+    registry = ToolRegistry(audit=audit)
     registry.register(PROM_QUERY, _prom_query_handler(sources.metrics), source="metric")
     registry.register(
         PROM_QUERY_RANGE,

@@ -19,7 +19,7 @@ from opspilot.approvals import (
     SlaPolicy,
     approval_updated_event,
 )
-from opspilot.executor import ensure_executions_schema
+from opspilot.auditor import default_auditor
 from opspilot.graph.builder import compile_graph
 from opspilot.models import ApprovalDecision
 from opspilot.settings import Settings, get_settings
@@ -27,9 +27,9 @@ from opspilot.storage.approvals import (
     ApprovalRecord,
     ApprovalStore,
     PostgresApprovalStore,
-    ensure_approvals_schema,
 )
 from opspilot.storage.checkpoint import open_postgres_checkpointer
+from opspilot.storage.schema import ensure_domain_schemas
 from opspilot.storage.sql import AsyncpgSqlExecutor
 
 logger = structlog.get_logger(__name__)
@@ -157,9 +157,9 @@ async def sweep_forever(
 @asynccontextmanager
 async def _open_sweeper(settings: Settings) -> AsyncIterator[Sweeper]:
     executor = AsyncpgSqlExecutor(settings.database_url)
-    await ensure_approvals_schema(executor)
-    await ensure_executions_schema(executor)
+    await ensure_domain_schemas(executor)
     store = PostgresApprovalStore(executor)
+    auditor = default_auditor(settings)
     policy = SlaPolicy.from_settings(settings)
     async with open_postgres_checkpointer(
         settings.checkpoint_database_url,
@@ -168,7 +168,9 @@ async def _open_sweeper(settings: Settings) -> AsyncIterator[Sweeper]:
         max_size=settings.checkpoint_pool_max_size,
     ) as saver:
         graph = compile_graph(checkpointer=saver)
-        service = ApprovalService(store, graph=graph, policy=policy)
+        service = ApprovalService(
+            store, graph=graph, policy=policy, auditor=auditor
+        )
         yield Sweeper(
             store,
             service,
