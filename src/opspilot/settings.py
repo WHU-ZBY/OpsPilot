@@ -73,6 +73,13 @@ class Settings(BaseSettings):
     exec_max_replicas: int = Field(default=10, ge=1)
     exec_sandbox_timeout_s: float = Field(default=5.0, gt=0)
 
+    # RBAC / auth (T11)
+    auth_secret_key: str = "opspilot-dev-secret-change-me"
+    auth_token_ttl_s: float = Field(default=3600.0, gt=0)
+    auth_reauth_ttl_s: float = Field(default=300.0, gt=0)
+    auth_users: list[dict[str, object]] = Field(default_factory=list)
+    notification_channels: list[dict[str, object]] = Field(default_factory=list)
+
     # Ingest pipeline + streams (T10)
     ingest_dedup_window_s: float = Field(default=600.0, gt=0)
     ingest_flapping_window_s: float = Field(default=600.0, gt=0)
@@ -98,6 +105,7 @@ class Settings(BaseSettings):
     checkpoint_pool_min_size: int = Field(default=1, ge=0)
     checkpoint_pool_max_size: int = Field(default=10, ge=1)
     redis_url: str = "redis://localhost:6379/0"
+    ingest_api_key: str = ""
 
 
 @lru_cache

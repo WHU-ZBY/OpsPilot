@@ -136,6 +136,8 @@ class Auditor:
         incident_id: str | None = None,
         actor: str | None = None,
         action: str | None = None,
+        start: datetime | None = None,
+        end: datetime | None = None,
         limit: int = 100,
         order: AuditOrder = "asc",
     ) -> list[AuditEvent]:
@@ -143,6 +145,8 @@ class Auditor:
             incident_id=incident_id,
             actor=actor,
             action=action,
+            start=start,
+            end=end,
             limit=limit,
             order=order,
         )

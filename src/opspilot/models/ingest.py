@@ -49,6 +49,8 @@ class AlertRecord(BaseModel):
     raw_ref: str | None = None
     created_at: datetime
     incident_id: str | None = None
+    suppressed_until: datetime | None = None
+    suppressed_by: str | None = None
 
 
 class IncidentRow(BaseModel):

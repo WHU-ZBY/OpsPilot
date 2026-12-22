@@ -54,6 +54,10 @@ class Ingestor:
         self._aggregator = aggregator if aggregator is not None else Aggregator()
         self._clock = clock if clock is not None else _utc_now
 
+    @property
+    def store(self) -> IngestStore:
+        return self._store
+
     async def ingest_batch(self, alerts: Sequence[AlertEvent]) -> list[IngestResult]:
         return [await self.ingest_event(alert) for alert in alerts]
 

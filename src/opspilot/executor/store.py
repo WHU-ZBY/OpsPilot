@@ -36,6 +36,8 @@ class ExecutionRecord(BaseModel):
 class ExecutionStore(Protocol):
     async def get(self, idempotency_key: str) -> ExecutionRecord | None: ...
 
+    async def list_all(self, incident_id: str | None = None) -> list[ExecutionRecord]: ...
+
     async def claim(self, record: ExecutionRecord) -> bool: ...
 
     async def finish(
@@ -57,6 +59,15 @@ class InMemoryExecutionStore:
     async def get(self, idempotency_key: str) -> ExecutionRecord | None:
         record = self._records.get(idempotency_key)
         return record.model_copy(deep=True) if record is not None else None
+
+    async def list_all(self, incident_id: str | None = None) -> list[ExecutionRecord]:
+        records = [
+            record
+            for record in self._records.values()
+            if incident_id is None or record.incident_id == incident_id
+        ]
+        records.sort(key=lambda record: (record.started_at or datetime.min, record.id))
+        return [record.model_copy(deep=True) for record in records]
 
     async def claim(self, record: ExecutionRecord) -> bool:
         if record.idempotency_key in self._records:
@@ -139,6 +150,22 @@ class PostgresExecutionStore:
             {"idempotency_key": idempotency_key},
         )
         return _row_to_record(rows[0]) if rows else None
+
+    async def list_all(self, incident_id: str | None = None) -> list[ExecutionRecord]:
+        if incident_id is None:
+            rows = await self._executor.fetch(
+                f"SELECT {_COLUMNS} FROM domain.action_executions "
+                "ORDER BY started_at NULLS LAST, id",
+                {},
+            )
+        else:
+            rows = await self._executor.fetch(
+                f"SELECT {_COLUMNS} FROM domain.action_executions "
+                "WHERE incident_id = CAST(:incident_id AS uuid) "
+                "ORDER BY started_at NULLS LAST, id",
+                {"incident_id": incident_id},
+            )
+        return [_row_to_record(row) for row in rows]
 
     async def claim(self, record: ExecutionRecord) -> bool:
         sql = (

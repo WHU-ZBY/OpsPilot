@@ -79,6 +79,8 @@ class ApprovalStore(Protocol):
 
     async def list_due(self, now: datetime, *, limit: int = 100) -> list[ApprovalRecord]: ...
 
+    async def list_all(self) -> list[ApprovalRecord]: ...
+
 
 class InMemoryApprovalStore:
     """Deterministic approval store mirroring the Postgres conditional-update semantics."""
@@ -209,6 +211,11 @@ class InMemoryApprovalStore:
         ]
         due.sort(key=lambda record: (record.next_check_at, record.id))
         return [record.model_copy(deep=True) for record in due[:limit]]
+
+    async def list_all(self) -> list[ApprovalRecord]:
+        records = list(self._records.values())
+        records.sort(key=lambda record: (record.created_at, record.id))
+        return [record.model_copy(deep=True) for record in records]
 
 
 APPROVALS_DDL: tuple[str, ...] = (
@@ -396,6 +403,14 @@ class PostgresApprovalStore:
             "WHERE status = 'pending' AND next_check_at <= :now "
             "ORDER BY next_check_at, id LIMIT :limit",
             {"now": now, "limit": limit},
+        )
+        return [_row_to_record(row) for row in rows]
+
+    async def list_all(self) -> list[ApprovalRecord]:
+        rows = await self._executor.fetch(
+            f"SELECT {_COLUMNS} FROM domain.approvals "
+            "ORDER BY created_at DESC, id DESC",
+            {},
         )
         return [_row_to_record(row) for row in rows]
 

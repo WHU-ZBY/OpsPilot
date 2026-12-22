@@ -31,6 +31,8 @@ class AuditStore(Protocol):
         incident_id: str | None = None,
         actor: str | None = None,
         action: str | None = None,
+        start: datetime | None = None,
+        end: datetime | None = None,
         limit: int = 100,
         order: AuditOrder = "asc",
     ) -> list[AuditEvent]: ...
@@ -53,6 +55,8 @@ class InMemoryAuditStore:
         incident_id: str | None = None,
         actor: str | None = None,
         action: str | None = None,
+        start: datetime | None = None,
+        end: datetime | None = None,
         limit: int = 100,
         order: AuditOrder = "asc",
     ) -> list[AuditEvent]:
@@ -62,6 +66,8 @@ class InMemoryAuditStore:
             if (incident_id is None or event.incident_id == incident_id)
             and (actor is None or event.actor == actor)
             and (action is None or event.action == action)
+            and (start is None or event.ts >= start)
+            and (end is None or event.ts <= end)
         ]
         if order == "desc":
             events.reverse()
@@ -162,6 +168,8 @@ class PostgresAuditStore:
         incident_id: str | None = None,
         actor: str | None = None,
         action: str | None = None,
+        start: datetime | None = None,
+        end: datetime | None = None,
         limit: int = 100,
         order: AuditOrder = "asc",
     ) -> list[AuditEvent]:
@@ -176,6 +184,12 @@ class PostgresAuditStore:
         if action is not None:
             clauses.append("action = :action")
             params["action"] = action
+        if start is not None:
+            clauses.append("ts >= :start")
+            params["start"] = start
+        if end is not None:
+            clauses.append("ts <= :end")
+            params["end"] = end
         where = f"WHERE {' AND '.join(clauses)} " if clauses else ""
         direction = "DESC" if order == "desc" else "ASC"
         rows = await self._executor.fetch(
