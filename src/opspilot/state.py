@@ -8,6 +8,7 @@ from typing import Annotated, Literal, TypedDict
 
 from opspilot.models import (
     ActionPlan,
+    AlertEvent,
     ApprovalDecision,
     ContextState,
     Evidence,
@@ -56,6 +57,7 @@ class IncidentState(TypedDict, total=False):
     incident_id: str
     thread_id: str
     alert_ids: list[str]
+    alert: AlertEvent | None
     state_version: int
 
     triage: TriageResult | None

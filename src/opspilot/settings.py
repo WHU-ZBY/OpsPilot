@@ -73,6 +73,22 @@ class Settings(BaseSettings):
     exec_max_replicas: int = Field(default=10, ge=1)
     exec_sandbox_timeout_s: float = Field(default=5.0, gt=0)
 
+    # Ingest pipeline + streams (T10)
+    ingest_dedup_window_s: float = Field(default=600.0, gt=0)
+    ingest_flapping_window_s: float = Field(default=600.0, gt=0)
+    ingest_flapping_min_flips: int = Field(default=5, ge=1)
+    ingest_flapping_cooldown_s: float = Field(default=600.0, ge=0)
+    ingest_jaccard_threshold: float = Field(default=0.5, gt=0, le=1)
+    ingest_silence_rules: list[dict[str, object]] = Field(default_factory=list)
+    ingest_inhibition_rules: list[dict[str, object]] = Field(default_factory=list)
+    stream_group: str = "workers"
+    stream_consumer_name: str = "worker-1"
+    stream_max_delivery: int = Field(default=5, ge=1)
+    stream_retry_base_delay_s: float = Field(default=0.5, ge=0)
+    stream_reclaim_idle_ms: int = Field(default=60000, ge=0)
+    stream_block_ms: int = Field(default=1000, ge=0)
+    stream_read_count: int = Field(default=10, ge=1)
+
     # Storage
     database_url: str = "postgresql://postgres:postgres@localhost:5432/opspilot"
     checkpoint_database_url: str = (

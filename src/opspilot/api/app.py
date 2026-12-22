@@ -2,21 +2,21 @@
 
 from __future__ import annotations
 
-import uuid
+import asyncio
 from collections.abc import AsyncIterator, Callable
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from itertools import count
 from typing import Any
 
+import structlog
 from fastapi import FastAPI, Header, Request
 from fastapi.responses import JSONResponse
+from redis.asyncio import Redis
 from sse_starlette.sse import EventSourceResponse
 
 from opspilot.api.events import EventBroker, event_stream
 from opspilot.api.schemas import (
-    AlertEvent,
     IncidentDetailResponse,
     IncidentStateView,
     IncidentSummary,
@@ -24,15 +24,29 @@ from opspilot.api.schemas import (
     IngestRequest,
     IngestResponse,
     IngestResult,
-    IngestSummary,
 )
 from opspilot.graph import SpineCompiledGraph, compile_graph, run_incident
-from opspilot.models import Severity
+from opspilot.ingest import (
+    AlertStreamConsumer,
+    Ingestor,
+    InMemoryDedupWindow,
+    InMemoryIngestStore,
+    PostgresIngestStore,
+    RedisCancelRegistry,
+    RedisDedupWindow,
+    cancel_check_for,
+    default_ingestor,
+    summarize_ingest_results,
+    title_for,
+)
+from opspilot.models import AlertEvent, Severity
 from opspilot.settings import get_settings
 from opspilot.state import IncidentState
 from opspilot.storage.checkpoint import open_postgres_checkpointer
 from opspilot.storage.schema import ensure_domain_schemas
 from opspilot.storage.sql import AsyncpgSqlExecutor
+
+logger = structlog.get_logger(__name__)
 
 
 @dataclass
@@ -72,45 +86,149 @@ def _make_status_callback(
     return callback
 
 
-def _title_for(alert: AlertEvent) -> str:
-    if alert.summary:
-        return alert.summary
-    return f"{alert.service} {alert.metric or 'alert'}"
+def _in_memory_ingestor() -> Ingestor:
+    settings = get_settings()
+    return default_ingestor(
+        InMemoryIngestStore(),
+        settings,
+        dedup_window=InMemoryDedupWindow(),
+    )
 
 
-def create_app(graph: SpineCompiledGraph | None = None) -> FastAPI:
+@dataclass
+class _Runtime:
+    graph: SpineCompiledGraph | None = None
+    ingestor: Ingestor | None = None
+    redis: Redis | None = None
+
+
+def create_app(
+    graph: SpineCompiledGraph | None = None,
+    *,
+    ingestor: Ingestor | None = None,
+) -> FastAPI:
     broker = EventBroker()
     incidents: dict[str, IncidentRecord] = {}
-    alert_ids = count(10241)
-    graphs: dict[str, SpineCompiledGraph | None] = {"current": graph}
+    runtime = _Runtime(graph=graph, ingestor=ingestor)
+    if runtime.graph is not None and runtime.ingestor is None:
+        runtime.ingestor = _in_memory_ingestor()
+
+    def current_graph() -> SpineCompiledGraph:
+        compiled = runtime.graph
+        if compiled is None:
+            raise RuntimeError("graph is not initialized")
+        return compiled
+
+    def current_ingestor() -> Ingestor:
+        active = runtime.ingestor
+        if active is None:
+            raise RuntimeError("ingestor is not initialized")
+        return active
+
+    async def investigate_new_incident(alert: AlertEvent, incident_id: str) -> None:
+        now = datetime.now(UTC)
+        record = incidents.get(incident_id)
+        if record is not None:
+            return
+        record = IncidentRecord(
+            incident_id=incident_id,
+            thread_id=incident_id,
+            title=title_for(alert),
+            severity=alert.severity,
+            created_at=now,
+            updated_at=now,
+        )
+        incidents[incident_id] = record
+        initial_state: IncidentState = {
+            "incident_id": incident_id,
+            "thread_id": incident_id,
+            "alert_ids": [alert.event_id],
+            "state_version": 0,
+            "alert": alert,
+        }
+        final_state = await run_incident(
+            current_graph(),
+            initial_state,
+            _make_status_callback(record, broker),
+        )
+        final_status = final_state.get("status")
+        if final_status is not None:
+            await current_ingestor().sync_incident_status(incident_id, final_status)
+
+    async def ingest_one(alert: AlertEvent) -> IngestResult:
+        result = await current_ingestor().ingest_event(alert)
+        if result.aggregation == "new" and result.incident_id is not None:
+            await investigate_new_incident(alert, result.incident_id)
+        return result
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        if graphs["current"] is not None:
+        if runtime.graph is not None:
             yield
             return
         settings = get_settings()
         sql_executor = AsyncpgSqlExecutor(settings.database_url)
         await ensure_domain_schemas(sql_executor)
+        if runtime.ingestor is None:
+            runtime.redis = Redis.from_url(settings.redis_url, decode_responses=True)
+            runtime.ingestor = default_ingestor(
+                PostgresIngestStore(sql_executor),
+                settings,
+                dedup_window=RedisDedupWindow(runtime.redis),
+            )
+        stop_consumer = asyncio.Event()
+        consumer_task: asyncio.Task[None] | None = None
         async with open_postgres_checkpointer(
             settings.checkpoint_database_url,
             schema=settings.checkpoint_schema,
             min_size=settings.checkpoint_pool_min_size,
             max_size=settings.checkpoint_pool_max_size,
         ) as saver:
-            graphs["current"] = compile_graph(checkpointer=saver)
+            runtime.graph = compile_graph(checkpointer=saver)
+            if runtime.redis is not None:
+                consumer = AlertStreamConsumer(
+                    runtime.redis,
+                    group=settings.stream_group,
+                    consumer=settings.stream_consumer_name,
+                    max_delivery=settings.stream_max_delivery,
+                    retry_base_delay_s=settings.stream_retry_base_delay_s,
+                    reclaim_idle_ms=settings.stream_reclaim_idle_ms,
+                    cancel_check=cancel_check_for(
+                        RedisCancelRegistry(runtime.redis)
+                    ),
+                )
+
+                async def handle_stream_event(event: AlertEvent) -> None:
+                    await ingest_one(event)
+
+                async def run_consumer() -> None:
+                    try:
+                        await consumer.run(
+                            handle_stream_event,
+                            stop_consumer,
+                            count=settings.stream_read_count,
+                            block_ms=settings.stream_block_ms,
+                        )
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception as exc:
+                        logger.warning("stream_consumer_stopped", error=str(exc))
+
+                consumer_task = asyncio.create_task(run_consumer())
             try:
                 yield
             finally:
-                graphs["current"] = None
+                stop_consumer.set()
+                if consumer_task is not None:
+                    consumer_task.cancel()
+                    with suppress(asyncio.CancelledError):
+                        await consumer_task
+                runtime.graph = None
+                if runtime.redis is not None:
+                    await runtime.redis.aclose()
+                    runtime.redis = None
 
     app = FastAPI(title="OpsPilot API", version="0.1.0", lifespan=lifespan)
-
-    def current_graph() -> SpineCompiledGraph:
-        compiled = graphs["current"]
-        if compiled is None:
-            raise RuntimeError("graph is not initialized")
-        return compiled
 
     @app.post(
         "/api/v1/ingest/alerts",
@@ -118,45 +236,14 @@ def create_app(graph: SpineCompiledGraph | None = None) -> FastAPI:
         response_model=IngestResponse,
     )
     async def ingest_alerts(body: IngestRequest) -> IngestResponse:
-        results: list[IngestResult] = []
-        for alert in body.events:
-            incident_id = str(uuid.uuid4())
-            now = datetime.now(UTC)
-            record = IncidentRecord(
-                incident_id=incident_id,
-                thread_id=incident_id,
-                title=_title_for(alert),
-                severity=alert.severity,
-                created_at=now,
-                updated_at=now,
-            )
-            incidents[incident_id] = record
-            initial_state: IncidentState = {
-                "incident_id": incident_id,
-                "thread_id": incident_id,
-                "alert_ids": [alert.event_id],
-                "state_version": 0,
-            }
-            await run_incident(
-                current_graph(),
-                initial_state,
-                _make_status_callback(record, broker),
-            )
-            results.append(
-                IngestResult(
-                    event_id=alert.event_id,
-                    accepted=True,
-                    deduped=False,
-                    alert_id=next(alert_ids),
-                    aggregation="new",
-                    incident_id=incident_id,
-                )
-            )
+        active_ingestor = current_ingestor()
+        results = [await active_ingestor.ingest_event(alert) for alert in body.events]
+        for alert, result in zip(body.events, results, strict=True):
+            if result.aggregation == "new" and result.incident_id is not None:
+                await investigate_new_incident(alert, result.incident_id)
         return IngestResponse(
             results=results,
-            summary=IngestSummary(
-                accepted=len(results), deduped=0, suppressed=0, invalid=0
-            ),
+            summary=summarize_ingest_results(results),
         )
 
     @app.get(

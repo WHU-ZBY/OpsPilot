@@ -92,7 +92,11 @@ def build_graph(
 
     graph.add_edge(START, "ingest")
     graph.add_edge("ingest", "triage")
-    graph.add_edge("triage", "dispatcher")
+    graph.add_conditional_edges(
+        "triage",
+        nodes.route_triage,
+        {"dispatcher": "dispatcher", "done": END},
+    )
     graph.add_conditional_edges("dispatcher", inv.dispatch, ["investigate"])
     graph.add_edge("investigate", "compact")
     graph.add_conditional_edges(

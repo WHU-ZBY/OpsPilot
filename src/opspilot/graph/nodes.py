@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from opspilot.models import TriageResult
+from typing import Literal
+
+from opspilot.ingest.triage import classify_triage
 from opspilot.state import IncidentState
 
 
@@ -11,12 +13,18 @@ def ingest(state: IncidentState) -> IncidentState:
 
 
 def triage(state: IncidentState) -> IncidentState:
+    result = classify_triage(state.get("alert"))
     return {
-        "triage": TriageResult(
-            is_noise=False,
-            severity="critical",
-            rationale="stub triage: valid alert",
-            confidence=0.9,
-        ),
-        "status": "investigating",
+        "triage": result,
+        "status": "done" if result.is_noise else "investigating",
     }
+
+
+def route_triage(state: IncidentState) -> Literal["dispatcher", "done"]:
+    result = state.get("triage")
+    if result is not None and result.is_noise:
+        return "done"
+    return "dispatcher"
+
+
+__all__ = ["ingest", "route_triage", "triage"]
