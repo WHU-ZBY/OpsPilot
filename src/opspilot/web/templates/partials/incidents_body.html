@@ -1,0 +1,56 @@
+{% from "_macros.html" import status_badge, risk_badge, severity_badge, empty_state with context %}
+
+<section class="panel">
+  <header class="panel-head toolbar">
+    <span class="panel-title">事故列表</span>
+    <span class="count-pill">共 {{ total if total is not none else incidents|length }} 条</span>
+  </header>
+
+  {% if api_error %}
+  <div class="notice notice-warn" role="status">事故列表加载失败，请稍后重试。</div>
+  {% endif %}
+
+  {% if incidents %}
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>事故</th>
+          <th>状态</th>
+          <th>风险级</th>
+          <th>严重度</th>
+          <th>创建</th>
+          <th>最近更新</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in incidents %}
+        <tr data-incident-id="{{ item.get('incident_id') }}">
+          <td>
+            <a class="cell-primary" href="/incidents/{{ item.get('incident_id') }}">{{ item.get('title') }}</a>
+            <div class="cell-sub mono">{{ item.get('incident_id')|short_id }} · thread {{ item.get('thread_id')|short_id }}</div>
+          </td>
+          <td>{{ status_badge(item.get('status')) }}</td>
+          <td>{{ risk_badge(item.get('risk_level')) }}</td>
+          <td>{{ severity_badge(item.get('severity')) }}</td>
+          <td class="mono nowrap">{{ item.get('created_at')|dt('%m-%d %H:%M:%S') }}</td>
+          <td class="mono nowrap">{{ item.get('updated_at')|dt('%m-%d %H:%M:%S') }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  {{ empty_state("没有符合条件的事故", "调整过滤条件，或等待新告警聚合为事故") }}
+  <div class="panel-foot">
+    <a class="btn small ghost" href="{{ clear_href }}">清除过滤</a>
+  </div>
+  {% endif %}
+
+  {% if next_href %}
+  <footer class="panel-foot">
+    <span class="count-pill">当前页已加载</span>
+    <a class="btn small" href="{{ next_href }}">下一页 →</a>
+  </footer>
+  {% endif %}
+</section>

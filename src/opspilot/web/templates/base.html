@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-CN" data-page="{{ active }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}OpsPilot{% endblock %} · OpsPilot 控制台</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <script src="/static/theme.js"></script>
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body data-page="{{ active }}">
+  <a class="skip-link" href="#main">跳到主内容</a>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="OpsPilot 总览">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span class="brand-name">OpsPilot</span>
+      <span class="brand-sub">AIOps Console</span>
+    </a>
+    <div class="topbar-spacer"></div>
+    {% if user %}
+    <div class="topbar-status">
+      <span id="live-indicator" class="live-indicator" data-state="connecting" role="status" aria-live="polite">
+        <span class="live-dot" aria-hidden="true"></span><span class="live-text">连接中</span>
+      </span>
+      <button id="theme-toggle" class="ghost-btn" type="button" aria-label="切换深浅色主题">
+        <span aria-hidden="true">◐</span><span class="btn-label">主题</span>
+      </button>
+      <details class="user-menu">
+        <summary aria-label="用户菜单：{{ user.name }}">
+          <span class="user-name">{{ user.name }}</span>
+          <span class="role-chip">{{ user.roles|join(' · ') }}</span>
+        </summary>
+        <div class="user-pop">
+          <form method="post" action="/logout">
+            <button type="submit" class="link-btn">退出登录</button>
+          </form>
+        </div>
+      </details>
+    </div>
+    {% endif %}
+  </header>
+
+  <div class="shell{% if not user %} shell-auth{% endif %}">
+    {% if user %}
+    <nav class="sidebar" aria-label="主导航">
+      <a class="nav-item{% if active == 'overview' %} is-active{% endif %}" href="/"{% if active == 'overview' %} aria-current="page"{% endif %}>
+        <span class="nav-glyph" aria-hidden="true">◎</span><span>总览</span>
+      </a>
+      <a class="nav-item{% if active == 'alerts' %} is-active{% endif %}" href="/alerts"{% if active == 'alerts' %} aria-current="page"{% endif %}>
+        <span class="nav-glyph" aria-hidden="true">△</span><span>告警</span>
+      </a>
+      <a class="nav-item{% if active == 'incidents' %} is-active{% endif %}" href="/incidents"{% if active == 'incidents' %} aria-current="page"{% endif %}>
+        <span class="nav-glyph" aria-hidden="true">◆</span><span>事故</span>
+      </a>
+      <a class="nav-item{% if active == 'approvals' %} is-active{% endif %}" href="/approvals"{% if active == 'approvals' %} aria-current="page"{% endif %}>
+        <span class="nav-glyph" aria-hidden="true">✓</span><span>审批台</span>
+        <span id="approvals-badge" class="nav-badge" data-count="{{ nav_pending }}"{% if nav_pending == 0 %} hidden{% endif %}>{{ nav_pending }}</span>
+      </a>
+      <a class="nav-item{% if active == 'reports' %} is-active{% endif %}" href="/reports"{% if active == 'reports' %} aria-current="page"{% endif %}>
+        <span class="nav-glyph" aria-hidden="true">▤</span><span>统计报表</span>
+      </a>
+      <a class="nav-item{% if active == 'audit' %} is-active{% endif %}" href="/audit"{% if active == 'audit' %} aria-current="page"{% endif %}>
+        <span class="nav-glyph" aria-hidden="true">≡</span><span>审计</span>
+      </a>
+    </nav>
+    {% endif %}
+    <main id="main" class="content" tabindex="-1">
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+
+  <div id="toast-region" class="toast-region" role="status" aria-live="polite"></div>
+
+  <dialog id="confirm-dialog" class="modal" aria-labelledby="confirm-title">
+    <form method="dialog" class="modal-card">
+      <h2 id="confirm-title" class="modal-title">确认操作</h2>
+      <p id="confirm-body" class="modal-body"></p>
+      <div class="modal-actions">
+        <button type="button" class="btn ghost" id="confirm-cancel">取消</button>
+        <button type="button" class="btn danger" id="confirm-ok">确认</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="/static/app.js" defer></script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

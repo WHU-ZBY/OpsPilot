@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}{{ error_title }}{% endblock %}
+{% block content %}
+<section class="panel error-panel">
+  <div class="panel-body stack">
+    <p class="eyebrow">Error</p>
+    <h1 class="page-title">{{ error_title }}</h1>
+    <p class="page-sub">{{ error_message }}</p>
+    <div class="page-actions">
+      <a class="btn primary" href="{{ retry_href }}">重试</a>
+      <a class="btn ghost" href="/">回到总览</a>
+    </div>
+  </div>
+</section>
+{% endblock %}

@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block title %}事故{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div class="page-head-main">
+    <p class="eyebrow">Incidents</p>
+    <h1 class="page-title">事故</h1>
+    <p class="page-sub">按状态、风险级、严重度与服务过滤；状态变更经 SSE 实时刷新。</p>
+  </div>
+</header>
+
+<section class="panel filter-bar" aria-label="事故筛选">
+  <form class="filter-form" method="get" action="/incidents">
+    <div class="field">
+      <label for="inc-status">状态</label>
+      <select id="inc-status" name="status">
+        <option value="">全部</option>
+        {% for st in ['triage', 'investigating', 'diagnosed', 'awaiting_approval', 'executing', 'verifying', 'done', 'escalated', 'failed'] %}
+        <option value="{{ st }}"{% if filters.status == st %} selected{% endif %}>{{ st }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label for="inc-risk">风险级</label>
+      <select id="inc-risk" name="risk_level">
+        <option value="">全部</option>
+        {% for risk in ['L0', 'L1', 'L2'] %}
+        <option value="{{ risk }}"{% if filters.risk_level == risk %} selected{% endif %}>{{ risk }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label for="inc-severity">严重度</label>
+      <select id="inc-severity" name="severity">
+        <option value="">全部</option>
+        {% for sev in ['critical', 'warning', 'info'] %}
+        <option value="{{ sev }}"{% if filters.severity == sev %} selected{% endif %}>{{ sev }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label for="inc-service">服务</label>
+      <input id="inc-service" name="service" type="search" placeholder="svc-a" value="{{ filters.service }}">
+    </div>
+    <div class="field grow">
+      <label for="inc-q">关键字</label>
+      <input id="inc-q" name="q" type="search" placeholder="事故标题" value="{{ filters.q }}">
+    </div>
+    <div class="field">
+      <label for="inc-range">时间</label>
+      <select id="inc-range" name="range">
+        <option value=""{% if not range_key %} selected{% endif %}>全部</option>
+        {% for key, label in [('1h', '近 1 小时'), ('24h', '近 24 小时'), ('7d', '近 7 天')] %}
+        <option value="{{ key }}"{% if range_key == key %} selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <button class="btn primary" type="submit">过滤</button>
+    <a class="btn ghost" href="{{ clear_href }}">清除</a>
+  </form>
+</section>
+
+<section class="live-region" data-live-region data-live-src="{{ live_src }}"
+         data-live-events="incident.updated execution.updated">
+  {% include "partials/incidents_body.html" %}
+</section>
+{% endblock %}

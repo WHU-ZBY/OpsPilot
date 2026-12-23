@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% from "_macros.html" import severity_badge, status_badge with context %}
+{% block title %}告警 #{{ alert_id }}{% endblock %}
+{% block content %}
+<nav class="crumbs" aria-label="面包屑">
+  <a href="/alerts">告警</a><span aria-hidden="true">/</span><span>#{{ alert_id }}</span>
+</nav>
+<header class="page-head">
+  <div class="page-head-main">
+    <p class="eyebrow">Alert Detail</p>
+    <h1 class="page-title">告警详情 #{{ alert_id }}</h1>
+    <div class="meta-row">
+      {{ severity_badge(alert.get('severity')) }}
+      {{ status_badge(alert.get('status')) }}
+      <span class="text-muted">{{ alert.get('service') }} · {{ alert.get('metric') or '—' }}</span>
+    </div>
+  </div>
+</header>
+
+<div class="detail-layout">
+  <section class="live-region" data-live-region data-live-src="{{ live_src }}"
+           data-live-events="incident.updated">
+    {% include "partials/alert_detail_body.html" %}
+  </section>
+
+  <aside class="stack">
+    {% if can_operate %}
+    <section class="panel" aria-labelledby="alert-actions-title">
+      <header class="panel-head">
+        <h2 class="panel-title" id="alert-actions-title">处置操作</h2>
+      </header>
+      <div class="panel-body stack">
+        <form class="stack-tight" data-action="silence" data-alert-id="{{ alert_id }}">
+          <h3 class="sub-title">静默告警</h3>
+          <div class="field">
+            <label for="silence-until">静默截止</label>
+            <input id="silence-until" name="until" type="datetime-local" required>
+          </div>
+          <div class="field">
+            <label for="silence-reason">原因（写入审计）</label>
+            <input id="silence-reason" name="reason" type="text" required placeholder="例如：已知维护">
+          </div>
+          <button class="btn warn small" type="submit">静默告警</button>
+          <p class="form-error" data-form-error hidden role="alert"></p>
+        </form>
+        <hr class="divider">
+        <form class="stack-tight" data-action="merge" data-alert-id="{{ alert_id }}">
+          <h3 class="sub-title">并入已有事故</h3>
+          <div class="field">
+            <label for="merge-incident">目标事故 ID（UUID）</label>
+            <input id="merge-incident" name="incident_id" type="text" required placeholder="0b6c…">
+          </div>
+          <button class="btn small" type="submit">并入事故</button>
+          <p class="form-error" data-form-error hidden role="alert"></p>
+        </form>
+      </div>
+    </section>
+    {% else %}
+    <div class="notice">当前角色仅可查看，静默与并入事故需要 on-call 及以上角色。</div>
+    {% endif %}
+  </aside>
+</div>
+{% endblock %}
+{% block scripts %}<script src="/static/pages/alert_detail.js" defer></script>{% endblock %}

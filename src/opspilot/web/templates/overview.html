@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% from "_macros.html" import range_tabs with context %}
+{% block title %}总览{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div class="page-head-main">
+    <p class="eyebrow">Watch Floor · {{ range_key }}</p>
+    <h1 class="page-title">总览</h1>
+    <p class="page-sub">现在有什么在响、是否在恶化、有什么待办。</p>
+  </div>
+  <div class="page-actions">
+    {{ range_tabs(range_key, "/", range_extra) }}
+  </div>
+</header>
+
+<section class="panel filter-bar" aria-label="全局筛选">
+  <form class="filter-form" method="get" action="/">
+    <input type="hidden" name="range" value="{{ range_key }}">
+    <div class="field grow">
+      <label for="overview-service">服务</label>
+      <input id="overview-service" name="service" type="search" placeholder="例如 svc-a" value="{{ service }}">
+    </div>
+    <button class="btn" type="submit">应用筛选</button>
+    {% if service %}<a class="btn ghost" href="/?range={{ range_key }}">清除筛选</a>{% endif %}
+  </form>
+</section>
+
+<section class="live-region" data-live-region data-live-src="{{ live_src }}"
+         data-live-events="alert.created incident.updated approval.created approval.updated execution.updated">
+  {% include "partials/overview_body.html" %}
+</section>
+{% endblock %}

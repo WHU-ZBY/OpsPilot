@@ -16,6 +16,7 @@ from sse_starlette.sse import EventSourceResponse
 from opspilot.api.auth import (
     ADMIN_ROLES,
     APPROVER_ROLES,
+    AUTH_COOKIE,
     OPS_ROLES,
     READ_ROLES,
     AuthService,
@@ -193,7 +194,12 @@ async def require_user(
     request: Request,
     authorization: Annotated[str | None, Header()] = None,
 ) -> AuthUser:
-    user = _authenticate(_ctx_from_request(request).auth, authorization, required=True)
+    user = _authenticate(
+        _ctx_from_request(request).auth,
+        authorization,
+        request.cookies.get(AUTH_COOKIE),
+        required=True,
+    )
     assert user is not None
     return user
 
@@ -203,7 +209,10 @@ async def optional_user(
     authorization: Annotated[str | None, Header()] = None,
 ) -> AuthUser | None:
     return _authenticate(
-        _ctx_from_request(request).auth, authorization, required=False
+        _ctx_from_request(request).auth,
+        authorization,
+        request.cookies.get(AUTH_COOKIE),
+        required=False,
     )
 
 
@@ -1407,9 +1416,15 @@ def register_routes(app: FastAPI, ctx: ApiContext) -> None:
 
 
 def _authenticate(
-    auth: AuthService, authorization: str | None, *, required: bool
+    auth: AuthService,
+    authorization: str | None,
+    cookie_token: str | None = None,
+    *,
+    required: bool,
 ) -> AuthUser | None:
     if not authorization:
+        if cookie_token:
+            return auth.authenticate(cookie_token)
         if required:
             raise ApiError(401, "ERR_AUTH", "missing bearer token")
         return None

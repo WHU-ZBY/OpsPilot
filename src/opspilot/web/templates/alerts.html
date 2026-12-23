@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}告警{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div class="page-head-main">
+    <p class="eyebrow">Signals</p>
+    <h1 class="page-title">告警</h1>
+    <p class="page-sub">按服务、严重度、状态与标签检索告警；去重视图按 fingerprint 聚合，原始视图逐条展示。</p>
+  </div>
+</header>
+
+<section class="panel filter-bar" aria-label="告警筛选">
+  <form class="filter-form" method="get" action="/alerts">
+    <input type="hidden" name="view" value="{{ view }}">
+    <div class="field grow">
+      <label for="alert-service">服务</label>
+      <input id="alert-service" name="service" type="search" placeholder="例如 svc-a" value="{{ filters.service }}">
+    </div>
+    <div class="field">
+      <label for="alert-severity">严重度</label>
+      <select id="alert-severity" name="severity">
+        <option value="">全部</option>
+        {% for sev in ['critical', 'warning', 'info'] %}
+        <option value="{{ sev }}"{% if filters.severity == sev %} selected{% endif %}>{{ sev }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label for="alert-status">状态</label>
+      <select id="alert-status" name="status">
+        <option value="">全部</option>
+        {% for st in ['firing', 'resolved', 'suppressed'] %}
+        <option value="{{ st }}"{% if filters.status == st %} selected{% endif %}>{{ st }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label for="alert-label">标签</label>
+      <input id="alert-label" name="label" type="text" placeholder="key:value" value="{{ filters.label }}">
+    </div>
+    <div class="field">
+      <label for="alert-range">时间</label>
+      <select id="alert-range" name="range">
+        <option value=""{% if not range_key %} selected{% endif %}>全部</option>
+        {% for key, label in [('1h', '近 1 小时'), ('24h', '近 24 小时'), ('7d', '近 7 天')] %}
+        <option value="{{ key }}"{% if range_key == key %} selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field grow">
+      <label for="alert-q">关键字</label>
+      <input id="alert-q" name="q" type="search" placeholder="fingerprint / metric / label" value="{{ filters.q }}">
+    </div>
+    <button class="btn primary" type="submit">筛选</button>
+    <a class="btn ghost" href="{{ clear_href }}">清除筛选</a>
+  </form>
+</section>
+
+<section class="live-region" data-live-region data-live-src="{{ live_src }}"
+         data-live-events="alert.created incident.updated">
+  {% include "partials/alerts_body.html" %}
+</section>
+{% endblock %}
+{% block scripts %}<script src="/static/pages/alerts.js" defer></script>{% endblock %}

@@ -19,6 +19,7 @@ from opspilot.settings import Settings
 
 RoleName = Literal["viewer", "on_call", "approver", "admin"]
 ALL_ROLES: frozenset[str] = frozenset({"viewer", "on_call", "approver", "admin"})
+AUTH_COOKIE = "opspilot_token"
 
 READ_ROLES: frozenset[str] = ALL_ROLES
 OPS_ROLES: frozenset[str] = frozenset({"on_call", "approver", "admin"})
@@ -301,6 +302,7 @@ __all__ = [
     "ADMIN_ROLES",
     "ALL_ROLES",
     "APPROVER_ROLES",
+    "AUTH_COOKIE",
     "OPS_ROLES",
     "READ_ROLES",
     "AuthError",

@@ -52,6 +52,7 @@ from opspilot.storage.checkpoint import open_postgres_checkpointer
 from opspilot.storage.memory import InMemoryMemoryStore, PostgresMemoryStore
 from opspilot.storage.schema import ensure_domain_schemas
 from opspilot.storage.sql import AsyncpgSqlExecutor
+from opspilot.web import register_web_routes
 
 logger = structlog.get_logger(__name__)
 
@@ -230,6 +231,7 @@ def create_app(
     app.state.api_ctx = ctx
     install_error_handlers(app)
     register_routes(app, ctx)
+    register_web_routes(app, ctx)
     return app
 
 

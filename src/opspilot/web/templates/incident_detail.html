@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% from "_macros.html" import status_badge, risk_badge with context %}
+{% block title %}{{ incident.get('title') }}{% endblock %}
+{% block content %}
+<nav class="crumbs" aria-label="面包屑">
+  <a href="/incidents">事故</a><span aria-hidden="true">/</span><span class="mono">{{ incident_id|short_id }}</span>
+</nav>
+<header class="page-head">
+  <div class="page-head-main">
+    <p class="eyebrow">Incident War Room</p>
+    <h1 class="page-title">{{ incident.get('title') }}</h1>
+    <p class="page-sub mono">{{ incident_id }} · thread {{ incident.get('thread_id')|short_id }}</p>
+  </div>
+  <div class="page-actions">
+    {% if approval and approval.get('id') and approval.get('status') == 'pending' %}
+    <a class="btn warn" href="/approvals/{{ approval.get('id') }}">前往审批 →</a>
+    {% endif %}
+    {% if can_operate %}
+    <button class="btn ghost" type="button" data-action="replan" data-incident-id="{{ incident_id }}">重规划</button>
+    <button class="btn ghost" type="button" data-action="cancel" data-incident-id="{{ incident_id }}">取消</button>
+    <button class="btn danger" type="button" data-action="escalate" data-incident-id="{{ incident_id }}">升级转人工</button>
+    {% endif %}
+  </div>
+</header>
+
+{% if not has_role(user, 'on_call', 'approver', 'admin') %}
+<div class="notice">当前角色仅可查看，重规划/取消/升级需要 on-call 及以上角色。</div>
+{% endif %}
+
+<section class="live-region" data-live-region data-live-src="{{ live_src }}"
+         data-live-events="incident.updated execution.updated approval.created approval.updated"
+         data-incident-id="{{ incident_id }}">
+  {% include "partials/incident_body.html" %}
+</section>
+{% endblock %}
+{% block scripts %}<script src="/static/pages/incident_detail.js" defer></script>{% endblock %}

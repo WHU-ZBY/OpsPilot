@@ -1,0 +1,72 @@
+{% from "_macros.html" import severity_badge, status_badge, empty_state with context %}
+
+<section class="panel">
+  <header class="panel-head toolbar">
+    <nav class="segmented" aria-label="告警视图切换">
+      <a class="segmented-item{% if view == 'dedup' %} is-active{% endif %}" href="{{ dedup_href }}"{% if view == 'dedup' %} aria-current="true"{% endif %}>去重视图</a>
+      <a class="segmented-item{% if view == 'raw' %} is-active{% endif %}" href="{{ raw_href }}"{% if view == 'raw' %} aria-current="true"{% endif %}>原始视图</a>
+    </nav>
+    <span class="count-pill">共 {{ total if total is not none else alerts|length }} 条</span>
+  </header>
+
+  {% if api_error %}
+  <div class="notice notice-warn" role="status">告警列表加载失败，请稍后重试。</div>
+  {% endif %}
+
+  {% if alerts %}
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>严重度</th>
+          <th>服务 / 指标</th>
+          <th>状态</th>
+          <th>标签</th>
+          <th>首次 / 最近</th>
+          <th title="窗口内合并次数">次数</th>
+          <th>Fingerprint</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in alerts %}
+        <tr data-alert-id="{{ item.get('id') }}">
+          <td>{{ severity_badge(item.get('severity')) }}</td>
+          <td>
+            <a class="cell-primary" href="/alerts/{{ item.get('id') }}">{{ item.get('service') }}</a>
+            <div class="cell-sub mono">{{ item.get('metric') or '—' }}</div>
+          </td>
+          <td>{{ status_badge(item.get('status')) }}</td>
+          <td>
+            <div class="chip-row">
+              {% for key, value in (item.get('labels') or {}).items() %}
+              <span class="chip" title="{{ key }}={{ value }}">{{ key }}={{ value }}</span>
+              {% else %}
+              <span class="text-faint">—</span>
+              {% endfor %}
+            </div>
+          </td>
+          <td class="nowrap">
+            <div class="mono">{{ item.get('first_seen')|dt('%m-%d %H:%M:%S') }}</div>
+            <div class="cell-sub mono">→ {{ item.get('last_seen')|dt('%m-%d %H:%M:%S') }}</div>
+          </td>
+          <td class="mono">{{ item.get('count') }}</td>
+          <td><div class="mono truncate" title="{{ item.get('fingerprint') }}">{{ item.get('fingerprint') }}</div></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  {{ empty_state("没有符合条件的告警", "调整筛选条件，或清除筛选查看全部") }}
+  <div class="panel-foot">
+    <a class="btn small ghost" href="{{ clear_href }}">清除筛选</a>
+  </div>
+  {% endif %}
+
+  {% if next_href %}
+  <footer class="panel-foot">
+    <span class="count-pill">当前页已加载</span>
+    <a class="btn small" href="{{ next_href }}">下一页 →</a>
+  </footer>
+  {% endif %}
+</section>

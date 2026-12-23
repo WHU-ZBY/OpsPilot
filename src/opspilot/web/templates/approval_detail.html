@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% from "_macros.html" import status_badge, risk_badge, countdown with context %}
+{% block title %}审批 {{ approval_id|short_id }}{% endblock %}
+{% block content %}
+<nav class="crumbs" aria-label="面包屑">
+  <a href="/approvals">审批台</a><span aria-hidden="true">/</span><span class="mono">{{ approval_id|short_id }}</span>
+</nav>
+<header class="page-head">
+  <div class="page-head-main">
+    <p class="eyebrow">Approval Detail</p>
+    <h1 class="page-title">审批详情 {{ approval_id|short_id }}</h1>
+    <div class="meta-row">
+      {{ status_badge(approval.get('status')) }}
+      {{ risk_badge(approval.get('risk_level')) }}
+      {% if incident.get('incident_id') %}
+      <a class="link-btn" href="/incidents/{{ incident.get('incident_id') }}">事故：{{ incident.get('title') }} →</a>
+      {% endif %}
+    </div>
+  </div>
+</header>
+
+<div class="detail-layout">
+  <section class="live-region" data-live-region data-live-src="{{ live_src }}"
+           data-live-events="approval.updated execution.updated incident.updated">
+    {% include "partials/approval_detail_body.html" %}
+  </section>
+
+  <aside>
+    <section class="panel decision-panel"
+             data-approval-id="{{ approval.get('id', approval_id) }}"
+             data-incident-id="{{ approval.get('incident_id', incident.get('incident_id', '')) }}"
+             data-version="{{ approval.get('version', 0) }}"
+             data-requires-reauth="{{ 'true' if requires_reauth else 'false' }}">
+      <header class="panel-head">
+        <h2 class="panel-title">人工决策</h2>
+        <span class="count-pill">SLA {{ countdown(approval.get('sla_deadline'), sla_remaining_seconds) }}</span>
+      </header>
+      <div class="panel-body stack">
+        {% if can_decide %}
+          {% if requires_reauth %}
+          <div class="notice notice-danger reauth-warning">
+            <strong>L2 高危动作</strong>：提交前需要二次确认并重新输入密码获取再认证令牌。
+          </div>
+          {% endif %}
+          <form class="stack" data-decision-form novalidate>
+            <div class="field">
+              <label for="decision-reason">决策理由（必填，写入审计）</label>
+              <textarea id="decision-reason" name="reason" required placeholder="说明批准 / 驳回 / 修改的依据"></textarea>
+            </div>
+            <div class="field" data-edit-field hidden>
+              <label for="edit-params">修改后的参数（JSON 对象）</label>
+              <textarea id="edit-params" name="edits" class="mono" spellcheck="false">{{ plan_params|json_pretty }}</textarea>
+              <p class="field-hint">提交后将重新校验与分级；若升为 L2 会生成新的待审批项。</p>
+              <div class="diff-preview" id="plan-diff" aria-live="polite" aria-label="方案参数 diff 预览"></div>
+            </div>
+            <p class="form-error" data-decision-error hidden role="alert"></p>
+            <div class="decision-actions">
+              <button type="submit" class="btn primary" data-decision="approve">Approve 批准</button>
+              <button type="submit" class="btn warn" data-decision="edit">Edit 修改后批准</button>
+              <button type="submit" class="btn danger" data-decision="reject">Reject 驳回</button>
+            </div>
+          </form>
+          {% if requires_reauth %}
+          <dialog id="reauth-dialog" class="modal" aria-labelledby="reauth-title">
+            <form method="dialog" class="modal-card" id="reauth-form">
+              <h2 id="reauth-title" class="modal-title">L2 再认证确认</h2>
+              <p class="modal-body">确认提交 <strong>L2 高危</strong> 决策？请输入登录密码获取 5 分钟有效的再认证令牌。</p>
+              <div class="field">
+                <label for="reauth-password">登录密码</label>
+                <input id="reauth-password" name="password" type="password" autocomplete="current-password" required>
+              </div>
+              <p class="form-error" data-reauth-error hidden role="alert"></p>
+              <div class="modal-actions">
+                <button type="button" class="btn ghost" id="reauth-cancel">取消</button>
+                <button type="button" class="btn danger" id="reauth-confirm">确认提交</button>
+              </div>
+            </form>
+          </dialog>
+          {% endif %}
+        {% elif not user_is_approver %}
+          <div class="notice">仅审批人可决策；当前角色（{{ user.roles|join(' · ') }}）仅可查看。</div>
+        {% else %}
+          <div class="notice">该审批已处理：{{ approval.get('status') }}{% if approval.get('decided_by') %}（{{ approval.get('decided_by') }}）{% endif %}。</div>
+        {% endif %}
+      </div>
+    </section>
+  </aside>
+</div>
+
+<div hidden id="plan-base-params" data-params='{{ plan_params|tojson }}'></div>
+{% endblock %}
+{% block scripts %}<script src="/static/pages/approval_detail.js" defer></script>{% endblock %}

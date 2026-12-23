@@ -1,0 +1,169 @@
+{% from "_macros.html" import severity_badge, status_badge, risk_badge, countdown, empty_state, bar_list with context %}
+
+{% if stats_error %}
+<div class="notice notice-warn" role="status">统计服务暂不可用，以下数据可能不完整。</div>
+{% endif %}
+
+<div class="kpi-grid">
+  <article class="kpi-card kpi-accent">
+    <p class="kpi-label">活跃告警</p>
+    <p class="kpi-value" data-kpi="active-alerts">{{ kpi.get('active_alerts', 0) }}</p>
+    <p class="kpi-sub">Critical {{ severity_counts.get('critical', 0) }} · Warning {{ severity_counts.get('warning', 0) }} · Info {{ severity_counts.get('info', 0) }}</p>
+  </article>
+  <article class="kpi-card">
+    <p class="kpi-label">进行中事故</p>
+    <p class="kpi-value" data-kpi="open-incidents">{{ kpi.get('open_incidents', 0) }}</p>
+    <p class="kpi-sub"><a href="/incidents">查看事故列表 →</a></p>
+  </article>
+  <article class="kpi-card kpi-amber">
+    <p class="kpi-label">待审批</p>
+    <p class="kpi-value" data-kpi="pending-approvals">{{ kpi.get('pending_approvals', 0) }}</p>
+    <p class="kpi-sub"><a href="/approvals">进入审批台 →</a></p>
+  </article>
+  <article class="kpi-card">
+    <p class="kpi-label">今日自动化率</p>
+    <p class="kpi-value" data-kpi="automation-rate">{{ kpi.get('automation_rate', 0)|percent }}</p>
+    <p class="kpi-sub">L0 免人工处置占比</p>
+  </article>
+  <article class="kpi-card">
+    <p class="kpi-label">MTTR</p>
+    <p class="kpi-value" data-kpi="mttr">{{ kpi.get('mttr_seconds', 0)|duration }}</p>
+    <p class="kpi-sub">已完成事故平均恢复时长</p>
+  </article>
+  <article class="kpi-card">
+    <p class="kpi-label">降噪率</p>
+    <p class="kpi-value" data-kpi="noise-reduction">{{ kpi.get('noise_reduction_rate', 0)|percent }}</p>
+    <p class="kpi-sub">重复与静默压缩占比</p>
+  </article>
+  <article class="kpi-card">
+    <p class="kpi-label">审批时长 P95</p>
+    <p class="kpi-value" data-kpi="approval-p95">{{ kpi.get('approval_latency_seconds_p95', 0)|duration }}</p>
+    <p class="kpi-sub">已决策审批耗时</p>
+  </article>
+  <article class="kpi-card">
+    <p class="kpi-label">Token 成本</p>
+    <p class="kpi-value" data-kpi="tokens">{{ cost.get('tokens_total', 0) }}</p>
+    <p class="kpi-sub">≈ ${{ '%.2f'|format(cost.get('usd_total', 0)) }}</p>
+  </article>
+</div>
+
+<div class="chart-grid">
+  <section class="panel chart-card chart-wide">
+    <header class="panel-head">
+      <h2 class="panel-title">告警趋势</h2>
+      <span class="count-pill">{{ window.get('interval', '—') }} 时间桶 · 共 {{ trend.total if trend else 0 }} 条</span>
+    </header>
+    <div class="panel-body">
+      {% if trend %}
+      <figure class="chart-figure">
+        <svg class="chart-svg" viewBox="0 0 {{ trend.width }} {{ trend.height }}" role="img"
+             aria-label="告警趋势：峰值 {{ trend.peak }}，总计 {{ trend.total }} 条">
+          <title>告警趋势（{{ window.get('interval', '') }} 每桶）</title>
+          {% for tick in trend.y_ticks %}
+          <line class="chart-grid-line" x1="{{ trend.plot_left }}" x2="{{ trend.plot_right }}" y1="{{ tick.y }}" y2="{{ tick.y }}"></line>
+          <text class="chart-axis-label" x="{{ trend.plot_left - 8 }}" y="{{ tick.y + 4 }}" text-anchor="end">{{ tick.label }}</text>
+          {% endfor %}
+          <path class="chart-area" d="{{ trend.area_path }}"></path>
+          <path class="chart-line" d="{{ trend.line_path }}"></path>
+          {% for point in trend.points %}
+          <circle class="chart-point" cx="{{ point.x }}" cy="{{ point.y }}" r="9"><title>{{ point.label }} · {{ point.value }} 条告警</title></circle>
+          <circle class="chart-dot" cx="{{ point.x }}" cy="{{ point.y }}" r="2.5" aria-hidden="true"></circle>
+          {% endfor %}
+          {% for label in trend.x_labels %}
+          <text class="chart-axis-label" x="{{ label.x }}" y="{{ trend.height - 8 }}" text-anchor="{{ label.anchor }}">{{ label.label }}</text>
+          {% endfor %}
+        </svg>
+        <details class="chart-table">
+          <summary>查看数据表</summary>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th>时间桶</th><th>告警数</th></tr></thead>
+              <tbody>
+                {% for point in trend.points %}
+                <tr><td class="mono">{{ point.label }}</td><td class="mono">{{ point.value }}</td></tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      </figure>
+      {% else %}
+      {{ empty_state("时间窗内暂无告警数据", "尝试切换时间范围或清除服务筛选") }}
+      {% endif %}
+    </div>
+  </section>
+
+  <section class="panel chart-card">
+    <header class="panel-head"><h2 class="panel-title">按服务 Top 5</h2></header>
+    <div class="panel-body">{{ bar_list(top_services) }}</div>
+  </section>
+
+  <section class="panel chart-card">
+    <header class="panel-head"><h2 class="panel-title">严重度分布</h2></header>
+    <div class="panel-body">{{ bar_list(severity_rows) }}</div>
+  </section>
+
+  <section class="panel chart-card">
+    <header class="panel-head"><h2 class="panel-title">处置结果分布</h2></header>
+    <div class="panel-body">
+      {% if execution_rows %}
+      {{ bar_list(execution_rows) }}
+      {% else %}
+      {{ empty_state("暂无执行记录") }}
+      {% endif %}
+    </div>
+  </section>
+</div>
+
+<div class="overview-lists">
+  <section class="panel">
+    <header class="panel-head">
+      <h2 class="panel-title">最近事故</h2>
+      <a class="link-btn" href="/incidents">全部事故 →</a>
+    </header>
+    <div class="panel-body">
+      {% if recent_incidents %}
+      <ul class="recent-list">
+        {% for item in recent_incidents %}
+        <li class="recent-item">
+          <div class="recent-main">
+            <a class="recent-title" href="/incidents/{{ item.get('incident_id') }}">{{ item.get('title') }}</a>
+            <p class="recent-meta mono">{{ item.get('incident_id')|short_id }} · {{ item.get('updated_at')|dt }}</p>
+          </div>
+          <div class="meta-row">
+            {{ severity_badge(item.get('severity')) }}
+            {{ status_badge(item.get('status')) }}
+          </div>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      {{ empty_state("暂无事故", "新告警聚合后会自动出现在这里") }}
+      {% endif %}
+    </div>
+  </section>
+
+  <section class="panel">
+    <header class="panel-head">
+      <h2 class="panel-title">待审批队列</h2>
+      <a class="link-btn" href="/approvals">审批台 →</a>
+    </header>
+    <div class="panel-body">
+      {% if pending_approvals %}
+      <ul class="recent-list">
+        {% for item in pending_approvals %}
+        <li class="recent-item">
+          <div class="recent-main">
+            <a class="recent-title" href="/approvals/{{ item.get('id') }}">{{ item.get('incident_title') or item.get('incident_id') }}</a>
+            <p class="recent-meta mono">{{ item.get('action_id') or '—' }} · SLA {{ countdown(item.get('sla_deadline'), item.get('sla_remaining_seconds', 0)) }}</p>
+          </div>
+          <div class="meta-row">{{ risk_badge(item.get('risk_level')) }}</div>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      {{ empty_state("当前没有待审批方案", "L1/L2 方案会连同 SLA 倒计时出现在这里") }}
+      {% endif %}
+    </div>
+  </section>
+</div>

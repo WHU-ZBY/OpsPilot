@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}登录{% endblock %}
+{% block content %}
+<section class="auth-panel" aria-labelledby="login-heading">
+  <div class="auth-brand">
+    <span class="auth-mark" aria-hidden="true"></span>
+    <p class="eyebrow">AIOps 值班控制台</p>
+    <h1 id="login-heading">登录 OpsPilot</h1>
+    <p class="auth-lead">查看告警、跟踪事故、审批高风险处置。权限由服务端强制校验。</p>
+  </div>
+  <form class="auth-form" method="post" action="/login" novalidate>
+    <input type="hidden" name="next" value="{{ next_path }}">
+    {% if error %}
+    <div class="form-error" role="alert">{{ error }}</div>
+    {% endif %}
+    <div class="field">
+      <label for="username">用户名</label>
+      <input id="username" name="username" type="text" autocomplete="username" required autofocus value="{{ username }}">
+    </div>
+    <div class="field">
+      <label for="password">密码</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" required>
+    </div>
+    <button type="submit" class="btn primary block">登录</button>
+    <p class="auth-hint">账号由管理员分配；登录状态保存在 HttpOnly Cookie 中。</p>
+  </form>
+</section>
+{% endblock %}

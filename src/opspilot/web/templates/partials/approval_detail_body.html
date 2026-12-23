@@ -1,0 +1,107 @@
+{% from "_macros.html" import status_badge, risk_badge, countdown, severity_badge, empty_state with context %}
+
+<div class="stack">
+  <section class="panel">
+    <div class="panel-body">
+      <dl class="kv-grid">
+        <div class="kv-item"><dt>审批 ID</dt><dd class="mono">{{ approval.get('id') }}</dd></div>
+        <div class="kv-item"><dt>状态</dt><dd>{{ status_badge(approval.get('status')) }}</dd></div>
+        <div class="kv-item"><dt>风险级</dt><dd>{{ risk_badge(approval.get('risk_level')) }}</dd></div>
+        <div class="kv-item"><dt>版本（乐观锁）</dt><dd class="mono">{{ approval.get('version') }}</dd></div>
+        <div class="kv-item"><dt>提交时间</dt><dd class="mono">{{ approval.get('created_at')|dt }}</dd></div>
+        <div class="kv-item"><dt>SLA 截止</dt><dd class="mono">{{ approval.get('sla_deadline')|dt }}</dd></div>
+        <div class="kv-item"><dt>SLA 剩余</dt><dd>{{ countdown(approval.get('sla_deadline'), sla_remaining_seconds) }}</dd></div>
+        <div class="kv-item"><dt>决策人</dt><dd>{{ approval.get('decided_by') or '—' }}{% if approval.get('decision') %} · {{ approval.get('decision') }}{% endif %}</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <section class="panel">
+    <header class="panel-head">
+      <h2 class="panel-title">证据链</h2>
+      <span class="count-pill">共 {{ evidence|length }} 条</span>
+    </header>
+    <div class="panel-body">
+      {% if evidence %}
+      <div class="evidence-list">
+        {% for item in evidence %}
+        <article class="evidence-card" data-evidence-id="{{ item.get('evidence_id') }}">
+          <header class="evidence-head">
+            <div class="meta-row">
+              <span class="badge">{{ item.get('source_type') }}</span>
+              <span class="mono text-faint">agent={{ item.get('agent') }}</span>
+              <span class="mono">conf {{ '%.2f'|format(item.get('confidence', 0)) }}</span>
+            </div>
+            <span class="mono text-faint">{{ item.get('ts')|dt }}</span>
+          </header>
+          <pre class="evidence-snippet">{{ item.get('snippet') }}</pre>
+          <footer class="evidence-foot">
+            <span class="mono text-muted">{{ item.get('evidence_id') }}</span>
+            <span class="mono text-muted">{{ item.get('source_ref') }}</span>
+          </footer>
+        </article>
+        {% endfor %}
+      </div>
+      {% else %}
+      {{ empty_state("暂无证据") }}
+      {% endif %}
+    </div>
+  </section>
+
+  <div class="two-col">
+    <section class="panel">
+      <header class="panel-head"><h2 class="panel-title">根因</h2></header>
+      <div class="panel-body">
+        {% if root_cause %}
+        <article class="hyp-card is-selected">
+          <div class="meta-row">
+            <span class="badge status status-executing">选中根因</span>
+            <span class="mono">confidence {{ '%.2f'|format(root_cause.get('confidence', 0)) }}</span>
+          </div>
+          <p class="hyp-statement">{{ root_cause.get('statement') }}</p>
+          <div class="chip-row">
+            {% for eid in (root_cause.get('evidence_ids') or []) %}
+            <span class="chip">{{ eid }}</span>
+            {% else %}
+            <span class="badge risk risk-L2"><span class="risk-warn" aria-hidden="true">⚠</span> 无引用证据</span>
+            {% endfor %}
+          </div>
+        </article>
+        {% else %}
+        {{ empty_state("暂无根因结论") }}
+        {% endif %}
+      </div>
+    </section>
+
+    <section class="panel">
+      <header class="panel-head"><h2 class="panel-title">处置方案</h2></header>
+      <div class="panel-body stack-tight">
+        {% if plan %}
+        <dl class="kv-grid">
+          <div class="kv-item"><dt>动作</dt><dd class="mono">{{ plan.get('action_id') }}</dd></div>
+          <div class="kv-item"><dt>风险级</dt><dd>{{ risk_badge(plan.get('risk_level')) }}</dd></div>
+          <div class="kv-item"><dt>dry-run</dt><dd>{% if plan.get('dry_run_ok') %}✓ 通过{% else %}✗ 未通过{% endif %}</dd></div>
+          <div class="kv-item"><dt>版本</dt><dd class="mono">v{{ plan.get('plan_version') }}</dd></div>
+        </dl>
+        <pre class="pre-block mono" id="plan-current-params">{{ plan.get('params')|json_pretty }}</pre>
+        {% else %}
+        {{ empty_state("暂无处置方案") }}
+        {% endif %}
+      </div>
+    </section>
+  </div>
+
+  <section class="panel">
+    <header class="panel-head"><h2 class="panel-title">Dry-run 结果</h2></header>
+    <div class="panel-body">
+      <div class="meta-row">
+        {% if dry_run.get('ok') %}
+        <span class="badge status status-done"><span class="badge-mark" aria-hidden="true"></span>dry-run 通过</span>
+        {% else %}
+        <span class="badge status status-failed"><span class="badge-mark" aria-hidden="true"></span>dry-run 未通过</span>
+        {% endif %}
+        <span class="text-muted">影响：{{ dry_run.get('impact') or '—' }}</span>
+      </div>
+    </div>
+  </section>
+</div>

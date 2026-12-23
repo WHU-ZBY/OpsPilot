@@ -1,0 +1,157 @@
+{% from "_macros.html" import empty_state, bar_list with context %}
+
+{% if stats_error %}
+<div class="notice notice-warn" role="status">统计服务暂不可用，以下数据可能不完整。</div>
+{% endif %}
+
+<section class="panel">
+  <div class="panel-body toolbar">
+    <div class="meta-row">
+      <span class="text-muted">时间窗</span>
+      <span class="mono">{{ window.get('from')|dt }} → {{ window.get('to')|dt }}</span>
+      <span class="count-pill">间隔 {{ window.get('interval', '—') }}</span>
+      {% if service %}<span class="count-pill">服务 {{ service }}</span>{% endif %}
+    </div>
+    <div class="page-actions">
+      <a class="btn small primary" href="{{ export_csv_href }}">导出 CSV</a>
+    </div>
+  </div>
+</section>
+
+<div class="kpi-grid">
+  <article class="kpi-card kpi-accent">
+    <p class="kpi-label">降噪率</p>
+    <p class="kpi-value">{{ kpi.get('noise_reduction_rate', 0)|percent }}</p>
+    <p class="kpi-sub">重复与静默压缩占比</p>
+  </article>
+  <article class="kpi-card">
+    <p class="kpi-label">MTTR</p>
+    <p class="kpi-value">{{ kpi.get('mttr_seconds', 0)|duration }}</p>
+    <p class="kpi-sub">已完成事故平均恢复时长</p>
+  </article>
+  <article class="kpi-card">
+    <p class="kpi-label">自动化率</p>
+    <p class="kpi-value">{{ kpi.get('automation_rate', 0)|percent }}</p>
+    <p class="kpi-sub">L0 免人工处置占比</p>
+  </article>
+  <article class="kpi-card">
+    <p class="kpi-label">审批时长 P95</p>
+    <p class="kpi-value">{{ kpi.get('approval_latency_seconds_p95', 0)|duration }}</p>
+    <p class="kpi-sub">已决策审批耗时</p>
+  </article>
+  <article class="kpi-card">
+    <p class="kpi-label">Token 成本</p>
+    <p class="kpi-value">{{ cost.get('tokens_total', 0) }}</p>
+    <p class="kpi-sub">≈ ${{ '%.2f'|format(cost.get('usd_total', 0)) }} · 窗口累计</p>
+  </article>
+  <article class="kpi-card">
+    <p class="kpi-label">活跃告警</p>
+    <p class="kpi-value">{{ kpi.get('active_alerts', 0) }}</p>
+    <p class="kpi-sub">Critical {{ severity_counts.get('critical', 0) }} · Warning {{ severity_counts.get('warning', 0) }} · Info {{ severity_counts.get('info', 0) }}</p>
+  </article>
+  <article class="kpi-card">
+    <p class="kpi-label">进行中事故</p>
+    <p class="kpi-value">{{ kpi.get('open_incidents', 0) }}</p>
+    <p class="kpi-sub">未达终态的事故</p>
+  </article>
+  <article class="kpi-card kpi-amber">
+    <p class="kpi-label">待审批</p>
+    <p class="kpi-value">{{ kpi.get('pending_approvals', 0) }}</p>
+    <p class="kpi-sub"><a href="/approvals">进入审批台 →</a></p>
+  </article>
+</div>
+
+<section class="panel">
+  <header class="panel-head">
+    <h2 class="panel-title">评估指标</h2>
+    <span class="count-pill">检索质量与根因命中</span>
+  </header>
+  <div class="panel-body">
+    {% if quality %}
+    <div class="mini-stats">
+      <div class="mini-stat">
+        <span class="kpi-label">检索 Recall@k</span>
+        <strong>{{ quality.get('retrieval_recall_at_k', 0)|percent }}</strong>
+      </div>
+      <div class="mini-stat">
+        <span class="kpi-label">检索 MRR</span>
+        <strong>{{ quality.get('retrieval_mrr', 0)|percent }}</strong>
+      </div>
+      <div class="mini-stat">
+        <span class="kpi-label">根因命中率</span>
+        <strong>{{ quality.get('root_cause_hit_rate', 0)|percent }}</strong>
+      </div>
+    </div>
+    {% else %}
+    {{ empty_state("暂无评估数据", "运行评估后回填检索 recall@k、MRR 与根因命中率") }}
+    {% endif %}
+  </div>
+</section>
+
+<div class="chart-grid">
+  <section class="panel chart-card chart-wide">
+    <header class="panel-head">
+      <h2 class="panel-title">告警趋势</h2>
+      <span class="count-pill">{{ window.get('interval', '—') }} 时间桶 · 共 {{ trend.total if trend else 0 }} 条</span>
+    </header>
+    <div class="panel-body">
+      {% if trend %}
+      <figure class="chart-figure">
+        <svg class="chart-svg" viewBox="0 0 {{ trend.width }} {{ trend.height }}" role="img"
+             aria-label="告警趋势：峰值 {{ trend.peak }}，总计 {{ trend.total }} 条">
+          <title>告警趋势（{{ window.get('interval', '') }} 每桶）</title>
+          {% for tick in trend.y_ticks %}
+          <line class="chart-grid-line" x1="{{ trend.plot_left }}" x2="{{ trend.plot_right }}" y1="{{ tick.y }}" y2="{{ tick.y }}"></line>
+          <text class="chart-axis-label" x="{{ trend.plot_left - 8 }}" y="{{ tick.y + 4 }}" text-anchor="end">{{ tick.label }}</text>
+          {% endfor %}
+          <path class="chart-area" d="{{ trend.area_path }}"></path>
+          <path class="chart-line" d="{{ trend.line_path }}"></path>
+          {% for point in trend.points %}
+          <circle class="chart-point" cx="{{ point.x }}" cy="{{ point.y }}" r="9"><title>{{ point.label }} · {{ point.value }} 条告警</title></circle>
+          <circle class="chart-dot" cx="{{ point.x }}" cy="{{ point.y }}" r="2.5" aria-hidden="true"></circle>
+          {% endfor %}
+          {% for label in trend.x_labels %}
+          <text class="chart-axis-label" x="{{ label.x }}" y="{{ trend.height - 8 }}" text-anchor="{{ label.anchor }}">{{ label.label }}</text>
+          {% endfor %}
+        </svg>
+        <details class="chart-table">
+          <summary>查看数据表</summary>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th>时间桶</th><th>告警数</th></tr></thead>
+              <tbody>
+                {% for point in trend.points %}
+                <tr><td class="mono">{{ point.label }}</td><td class="mono">{{ point.value }}</td></tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      </figure>
+      {% else %}
+      {{ empty_state("时间窗内暂无告警数据", "调整时间范围或服务筛选") }}
+      {% endif %}
+    </div>
+  </section>
+
+  <section class="panel chart-card">
+    <header class="panel-head"><h2 class="panel-title">按服务 Top 5</h2></header>
+    <div class="panel-body">{{ bar_list(top_services) }}</div>
+  </section>
+
+  <section class="panel chart-card">
+    <header class="panel-head"><h2 class="panel-title">严重度分布</h2></header>
+    <div class="panel-body">{{ bar_list(severity_rows) }}</div>
+  </section>
+
+  <section class="panel chart-card">
+    <header class="panel-head"><h2 class="panel-title">处置结果分布</h2></header>
+    <div class="panel-body">
+      {% if execution_rows %}
+      {{ bar_list(execution_rows) }}
+      {% else %}
+      {{ empty_state("暂无执行记录") }}
+      {% endif %}
+    </div>
+  </section>
+</div>

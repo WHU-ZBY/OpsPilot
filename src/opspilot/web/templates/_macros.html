@@ -1,0 +1,58 @@
+{# Shared display macros. All dynamic text is auto-escaped by Jinja2. #}
+
+{% macro severity_badge(severity) -%}
+  {%- set sev = severity if severity else 'info' -%}
+  <span class="badge sev sev-{{ sev }}"><span class="badge-mark" aria-hidden="true"></span>{{ sev }}</span>
+{%- endmacro %}
+
+{% macro status_badge(status) -%}
+  {%- set st = status if status else 'unknown' -%}
+  <span class="badge status status-{{ st }}"><span class="badge-mark" aria-hidden="true"></span>{{ st }}</span>
+{%- endmacro %}
+
+{% macro risk_badge(risk) -%}
+  {%- if risk -%}
+    <span class="badge risk risk-{{ risk }}">
+      {%- if risk == 'L2' -%}<span class="risk-warn" aria-hidden="true">⚠</span>{% endif -%}
+      {{ risk }}{% if risk == 'L2' %} 高危{% elif risk == 'L1' %} 需审批{% else %} 自动{% endif %}
+    </span>
+  {%- else -%}
+    <span class="badge risk risk-none">—</span>
+  {%- endif -%}
+{%- endmacro %}
+
+{% macro countdown(deadline, remaining) -%}
+  <span class="countdown sla-countdown" data-countdown data-deadline="{{ deadline|iso_dt }}" data-remaining="{{ remaining }}">{{ remaining|countdown }}</span>
+{%- endmacro %}
+
+{% macro empty_state(message, hint='') -%}
+  <div class="empty-state">
+    <p class="empty-title">{{ message }}</p>
+    {% if hint %}<p class="empty-hint">{{ hint }}</p>{% endif %}
+  </div>
+{%- endmacro %}
+
+{% macro range_tabs(current, base, extra='') -%}
+  <nav class="segmented" aria-label="时间范围">
+    {% for key, label in [('1h', '近 1 小时'), ('24h', '近 24 小时'), ('7d', '近 7 天')] %}
+      <a class="segmented-item{% if current == key %} is-active{% endif %}" href="{{ base }}?range={{ key }}{{ extra }}"{% if current == key %} aria-current="true"{% endif %}>{{ label }}</a>
+    {% endfor %}
+  </nav>
+{%- endmacro %}
+
+{% macro bar_list(rows) -%}
+  <div class="bar-list">
+    {% for row in rows %}
+      <div class="bar-row">
+        <span class="bar-label">{{ row.label }}</span>
+        <svg class="bar-track" viewBox="0 0 100 8" preserveAspectRatio="none" role="img" aria-label="{{ row.label }}：{{ row.value }}">
+          <title>{{ row.label }}：{{ row.value }}</title>
+          <rect class="bar-fill tone-{{ row.tone }}" x="0" y="0" width="{{ row.width }}" height="8" rx="3"></rect>
+        </svg>
+        <span class="bar-value mono">{{ row.value }}</span>
+      </div>
+    {% else %}
+      <p class="text-muted">暂无数据</p>
+    {% endfor %}
+  </div>
+{%- endmacro %}

@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}审批台{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div class="page-head-main">
+    <p class="eyebrow">Human-in-the-loop</p>
+    <h1 class="page-title">审批台</h1>
+    <p class="page-sub">按 SLA 截止排序处理 L1/L2 处置方案；L2 需要二次确认与再认证。查看者可浏览，审批人可决策。</p>
+  </div>
+</header>
+
+<section class="panel filter-bar" aria-label="审批筛选">
+  <form class="filter-form" method="get" action="/approvals">
+    <div class="field">
+      <label for="approval-status">状态</label>
+      <select id="approval-status" name="status">
+        {% for key, label in [('pending', '待审批'), ('all', '全部状态'), ('approved', '已批准'), ('edited', '已修改'), ('rejected', '已驳回'), ('escalated', '已升级'), ('expired', '已过期')] %}
+        <option value="{{ key }}"{% if status_filter == key %} selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label for="approval-risk">风险级</label>
+      <select id="approval-risk" name="risk_level">
+        <option value="">全部</option>
+        <option value="L1"{% if risk_filter == 'L1' %} selected{% endif %}>L1 需审批</option>
+        <option value="L2"{% if risk_filter == 'L2' %} selected{% endif %}>L2 高危</option>
+      </select>
+    </div>
+    <button class="btn primary" type="submit">筛选</button>
+    <a class="btn ghost" href="{{ clear_href }}">清除筛选</a>
+  </form>
+</section>
+
+<section class="live-region" data-live-region data-live-src="{{ live_src }}"
+         data-live-events="approval.created approval.updated execution.updated incident.updated">
+  {% include "partials/approvals_body.html" %}
+</section>
+{% endblock %}

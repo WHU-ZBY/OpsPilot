@@ -1,0 +1,59 @@
+{% from "_macros.html" import severity_badge, status_badge with context %}
+
+
+<div class="stack">
+  <section class="panel">
+    <header class="panel-head"><h2 class="panel-title">基本信息</h2></header>
+    <div class="panel-body">
+      <dl class="kv-grid">
+        <div class="kv-item"><dt>告警 ID</dt><dd class="mono">{{ alert.get('id') }}</dd></div>
+        <div class="kv-item"><dt>服务</dt><dd>{{ alert.get('service') }}</dd></div>
+        <div class="kv-item"><dt>指标</dt><dd class="mono">{{ alert.get('metric') or '—' }}</dd></div>
+        <div class="kv-item"><dt>严重度</dt><dd>{{ severity_badge(alert.get('severity')) }}</dd></div>
+        <div class="kv-item"><dt>状态</dt><dd>{{ status_badge(alert.get('status')) }}</dd></div>
+        <div class="kv-item"><dt>合并次数</dt><dd class="mono">{{ alert.get('count') }}</dd></div>
+        <div class="kv-item"><dt>首次出现</dt><dd class="mono">{{ alert.get('first_seen')|dt }}</dd></div>
+        <div class="kv-item"><dt>最近出现</dt><dd class="mono">{{ alert.get('last_seen')|dt }}</dd></div>
+        <div class="kv-item kv-wide"><dt>Fingerprint</dt><dd class="mono">{{ alert.get('fingerprint') }}</dd></div>
+        <div class="kv-item kv-wide"><dt>原文指针 raw_ref</dt><dd class="mono">{{ raw_ref or '—' }}</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <section class="panel">
+    <header class="panel-head"><h2 class="panel-title">标签 Labels</h2></header>
+    <div class="panel-body">
+      <pre class="pre-block mono">{{ alert.get('labels')|json_pretty }}</pre>
+    </div>
+  </section>
+
+  <div class="two-col">
+    <section class="panel">
+      <header class="panel-head"><h2 class="panel-title">去重与抑制</h2></header>
+      <div class="panel-body stack-tight">
+        <p><span class="text-muted">指纹：</span><span class="mono">{{ dedup.get('fingerprint') or alert.get('fingerprint') }}</span></p>
+        <p><span class="text-muted">已合并告警：</span><span class="mono">{{ dedup.get('merged_alerts', 0) }}</span> 条</p>
+        {% if suppression %}
+        <div class="notice notice-warn">
+          被规则 <span class="mono">{{ suppression.get('suppressed_by') }}</span> 静默，截止 {{ suppression.get('until')|dt }}。
+        </div>
+        {% else %}
+        <p class="text-muted">未被静默或抑制。</p>
+        {% endif %}
+      </div>
+    </section>
+    <section class="panel">
+      <header class="panel-head"><h2 class="panel-title">关联事故</h2></header>
+      <div class="panel-body">
+        {% if related_incident %}
+        <div class="meta-row">
+          <a class="btn small" href="/incidents/{{ related_incident.get('incident_id') }}">查看事故 {{ related_incident.get('incident_id')|short_id }} →</a>
+          {{ status_badge(related_incident.get('status')) }}
+        </div>
+        {% else %}
+        <p class="text-muted">尚未关联事故。</p>
+        {% endif %}
+      </div>
+    </section>
+  </div>
+</div>

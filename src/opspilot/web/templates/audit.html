@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% from "_macros.html" import empty_state with context %}
+{% block title %}审计{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div class="page-head-main">
+    <p class="eyebrow">Audit Trail</p>
+    <h1 class="page-title">审计</h1>
+    <p class="page-sub">决策、工具调用与人工干预的 append-only 记录，可按事故、操作者、动作与时间检索。</p>
+  </div>
+</header>
+
+<section class="panel filter-bar" aria-label="审计筛选">
+  <form class="filter-form" method="get" action="/audit">
+    <div class="field grow">
+      <label for="audit-incident">事故 ID</label>
+      <input id="audit-incident" name="incident_id" type="text" placeholder="UUID" value="{{ filters.incident_id }}">
+    </div>
+    <div class="field">
+      <label for="audit-actor">操作者</label>
+      <input id="audit-actor" name="actor" type="text" placeholder="如 oncall" value="{{ filters.actor }}">
+    </div>
+    <div class="field">
+      <label for="audit-action">动作</label>
+      <input id="audit-action" name="action" type="text" placeholder="如 alert.silenced" value="{{ filters.action }}">
+    </div>
+    <div class="field">
+      <label for="audit-order">排序</label>
+      <select id="audit-order" name="order">
+        <option value="desc"{% if order == 'desc' %} selected{% endif %}>最新优先</option>
+        <option value="asc"{% if order == 'asc' %} selected{% endif %}>最早优先</option>
+      </select>
+    </div>
+    <button class="btn primary" type="submit">筛选</button>
+    <a class="btn ghost" href="{{ clear_href }}">清除筛选</a>
+  </form>
+</section>
+
+<section class="panel">
+  <header class="panel-head toolbar">
+    <span class="panel-title">审计记录</span>
+    <span class="count-pill">共 {{ events|length }} 条</span>
+  </header>
+  {% if api_error %}
+  <div class="notice notice-warn" role="status">审计记录加载失败，请稍后重试。</div>
+  {% endif %}
+  {% if events %}
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr><th>时间</th><th>操作者</th><th>动作</th><th>事故</th><th>载荷</th></tr>
+      </thead>
+      <tbody>
+        {% for event in events %}
+        {% set payload = event.get('payload') or {} %}
+        <tr>
+          <td class="mono nowrap">{{ event.get('ts')|dt }}</td>
+          <td>{{ event.get('actor') }}</td>
+          <td>
+            <span class="cell-primary">{{ event.get('action') }}</span>
+            {% if payload.get('reason') %}
+            <div class="cell-sub">{{ payload.get('reason') }}</div>
+            {% endif %}
+          </td>
+          <td>
+            {% if event.get('incident_id') %}
+            <a class="mono" href="/incidents/{{ event.get('incident_id') }}">{{ event.get('incident_id')|short_id }} →</a>
+            {% else %}
+            <span class="text-faint">—</span>
+            {% endif %}
+          </td>
+          <td><pre class="pre-block mono pre-compact">{{ event.get('payload')|json_pretty }}</pre></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  {{ empty_state("没有符合条件的审计记录", "调整筛选条件，或清除筛选查看全部") }}
+  {% endif %}
+  {% if next_href %}
+  <footer class="panel-foot">
+    <span class="count-pill">当前页已加载</span>
+    <a class="btn small" href="{{ next_href }}">下一页 →</a>
+  </footer>
+  {% endif %}
+</section>
+{% endblock %}

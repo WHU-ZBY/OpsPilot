@@ -1,0 +1,276 @@
+{% from "_macros.html" import status_badge, risk_badge, severity_badge, empty_state with context %}
+
+{% set status = state.get('status', incident.get('status')) %}
+
+<div class="stack">
+  <section class="panel">
+    <div class="panel-body stack-tight">
+      <div class="meta-row">
+        {{ status_badge(status) }}
+        {{ risk_badge(state.get('risk_level') or incident.get('risk_level')) }}
+        {{ severity_badge(incident.get('severity')) }}
+        {% if progress.branch %}
+        <span class="badge status status-{{ progress.branch }}"><span class="badge-mark" aria-hidden="true"></span>分支：{{ progress.branch }}</span>
+        {% endif %}
+        <span class="text-faint mono">updated {{ incident.get('updated_at')|dt }}</span>
+      </div>
+      <ol class="progress-rail" aria-label="事故状态机进度">
+        {% for step in progress.steps %}
+        <li class="progress-step step-{{ step.state }}"{% if step.state == 'current' %} aria-current="step"{% endif %}>
+          <span class="step-marker" aria-hidden="true">{{ step.marker }}</span>
+          <span class="step-label">{{ step.label }}</span>
+          <span class="step-key mono">{{ step.key }}</span>
+        </li>
+        {% endfor %}
+        {% if progress.branch %}
+        <li class="progress-step step-current step-branch" aria-current="step">
+          <span class="step-marker" aria-hidden="true">●</span>
+          <span class="step-label">{{ progress.branch }}</span>
+        </li>
+        {% endif %}
+      </ol>
+    </div>
+  </section>
+
+  <nav class="tabs" aria-label="事故详情分区">
+    {% for key, label in tabs %}
+    <a class="tab{% if active_tab == key %} is-active{% endif %}" href="/incidents/{{ incident_id }}?tab={{ key }}"{% if active_tab == key %} aria-current="page"{% endif %}>{{ label }}</a>
+    {% endfor %}
+  </nav>
+
+  {% if active_tab == 'overview' %}
+  <div class="detail-grid">
+    <section class="panel">
+      <header class="panel-head"><h2 class="panel-title">调查摘要</h2></header>
+      <div class="panel-body">
+        <div class="mini-stats">
+          <div class="mini-stat"><span class="kpi-label">调查轮次</span><strong>{{ summary.get('rounds', 0) }}</strong></div>
+          <div class="mini-stat"><span class="kpi-label">证据条数</span><strong>{{ summary.get('evidence_count', 0) }}</strong></div>
+          <div class="mini-stat"><span class="kpi-label">置信度</span><strong>{{ '%.2f'|format(summary.get('confidence', 0)) }}</strong></div>
+          <div class="mini-stat"><span class="kpi-label">Token 消耗</span><strong>{{ summary.get('token_spent', 0) }}</strong></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <header class="panel-head">
+        <h2 class="panel-title">根因结论</h2>
+        <a class="link-btn" href="/incidents/{{ incident_id }}?tab=hypotheses">全部假设 →</a>
+      </header>
+      <div class="panel-body">
+        {% if root_cause %}
+        <article class="hyp-card is-selected">
+          <div class="meta-row">
+            <span class="badge status status-executing">选中根因</span>
+            <span class="mono">confidence {{ '%.2f'|format(root_cause.get('confidence', 0)) }}</span>
+          </div>
+          <p class="hyp-statement">{{ root_cause.get('statement') }}</p>
+          <div class="chip-row">
+            {% for eid in (root_cause.get('evidence_ids') or []) %}
+            <a class="chip chip-link" href="/incidents/{{ incident_id }}?tab=evidence#ev-{{ eid }}">{{ eid }}</a>
+            {% else %}
+            <span class="badge risk risk-L2"><span class="risk-warn" aria-hidden="true">⚠</span> 无引用证据</span>
+            {% endfor %}
+          </div>
+        </article>
+        {% else %}
+        {{ empty_state("尚未产出根因结论", "诊断完成后会出现在这里") }}
+        {% endif %}
+      </div>
+    </section>
+
+    <section class="panel">
+      <header class="panel-head">
+        <h2 class="panel-title">处置方案</h2>
+        <a class="link-btn" href="/incidents/{{ incident_id }}?tab=plan">方案详情 →</a>
+      </header>
+      <div class="panel-body stack-tight">
+        {% if plan %}
+        <div class="meta-row">
+          <span class="cell-primary mono">{{ plan.get('action_id') }}</span>
+          {{ risk_badge(plan.get('risk_level')) }}
+          {% if plan.get('dry_run_ok') %}
+          <span class="badge risk risk-L0"><span class="badge-mark" aria-hidden="true"></span>dry-run ✓</span>
+          {% else %}
+          <span class="badge risk risk-L2"><span class="badge-mark" aria-hidden="true"></span>dry-run ✗</span>
+          {% endif %}
+        </div>
+        <pre class="pre-block mono">{{ plan.get('params')|json_pretty }}</pre>
+        {% else %}
+        {{ empty_state("尚未生成处置方案") }}
+        {% endif %}
+      </div>
+    </section>
+
+    <section class="panel">
+      <header class="panel-head"><h2 class="panel-title">审批状态</h2></header>
+      <div class="panel-body stack-tight">
+        {% if approval %}
+        <div class="meta-row">
+          {{ status_badge(approval.get('status')) }}
+          {{ risk_badge(approval.get('risk_level')) }}
+        </div>
+        {% if approval.get('id') %}
+        <a class="btn small" href="/approvals/{{ approval.get('id') }}">查看审批 {{ approval.get('id')|short_id }} →</a>
+        {% endif %}
+        {% if approval.get('decided_by') %}
+        <p class="text-muted">决策人：{{ approval.get('decided_by') }}{% if approval.get('decision') %} · {{ approval.get('decision') }}{% endif %}</p>
+        {% endif %}
+        {% else %}
+        {{ empty_state("暂无审批记录", "L1/L2 方案会生成待审批项") }}
+        {% endif %}
+      </div>
+    </section>
+  </div>
+
+  {% elif active_tab == 'evidence' %}
+  <div class="stack">
+    <form class="panel filter-form" method="get" action="/incidents/{{ incident_id }}">
+      <input type="hidden" name="tab" value="evidence">
+      <div class="field">
+        <label for="evidence-source">来源类型</label>
+        <select id="evidence-source" name="source_type">
+          <option value="">全部</option>
+          {% for st in source_types %}
+          <option value="{{ st }}"{% if source_type == st %} selected{% endif %}>{{ st }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <button class="btn" type="submit">筛选</button>
+      {% if source_type %}<a class="btn ghost" href="/incidents/{{ incident_id }}?tab=evidence">清除</a>{% endif %}
+    </form>
+    {% if evidence %}
+    <div class="evidence-list">
+      {% for item in evidence %}
+      <article class="evidence-card" id="ev-{{ item.get('evidence_id') }}" data-evidence-id="{{ item.get('evidence_id') }}">
+        <header class="evidence-head">
+          <div class="meta-row">
+            <span class="badge">{{ item.get('source_type') }}</span>
+            <span class="text-faint mono">agent={{ item.get('agent') }}</span>
+            <span class="mono">conf {{ '%.2f'|format(item.get('confidence', 0)) }}</span>
+          </div>
+          <span class="mono text-faint">{{ item.get('ts')|dt }}</span>
+        </header>
+        <pre class="evidence-snippet">{{ item.get('snippet') }}</pre>
+        <footer class="evidence-foot">
+          <span class="mono text-muted">{{ item.get('evidence_id') }}</span>
+          {% set ref = item.get('source_ref') or '' %}
+          {% if ref.startswith('http://') or ref.startswith('https://') %}
+          <a href="{{ ref }}" target="_blank" rel="noopener noreferrer" class="mono">{{ ref }}</a>
+          {% else %}
+          <span class="mono text-muted">{{ ref }}</span>
+          {% endif %}
+        </footer>
+      </article>
+      {% endfor %}
+    </div>
+    {% else %}
+    {{ empty_state("暂无证据", "调查进行中，或当前来源筛选下没有证据") }}
+    {% endif %}
+  </div>
+
+  {% elif active_tab == 'hypotheses' %}
+  {% if hypotheses %}
+  <ol class="hyp-list">
+    {% for hyp in hypotheses %}
+    <li class="hyp-card{% if hyp.get('id') == selected_id %} is-selected{% endif %}">
+      <div class="meta-row">
+        {% if hyp.get('id') == selected_id %}<span class="badge status status-executing">选中根因</span>{% endif %}
+        <span class="badge">{{ hyp.get('status') }}</span>
+        <span class="mono">第 {{ hyp.get('round', 1) }} 轮 · confidence {{ '%.2f'|format(hyp.get('confidence', 0)) }}</span>
+      </div>
+      <p class="hyp-statement">{{ hyp.get('statement') }}</p>
+      <div class="chip-row">
+        {% for eid in (hyp.get('evidence_ids') or []) %}
+        <a class="chip chip-link" href="/incidents/{{ incident_id }}?tab=evidence#ev-{{ eid }}">{{ eid }}</a>
+        {% else %}
+        <span class="badge risk risk-L2"><span class="risk-warn" aria-hidden="true">⚠</span> 无引用证据</span>
+        {% endfor %}
+      </div>
+    </li>
+    {% endfor %}
+  </ol>
+  {% else %}
+  {{ empty_state("暂无根因假设", "诊断完成后会生成排序后的假设列表") }}
+  {% endif %}
+
+  {% elif active_tab == 'plan' %}
+  {% if plan_items %}
+  <div class="stack">
+    {% for item in plan_items %}
+    <article class="panel">
+      <header class="panel-head">
+        <h2 class="panel-title">方案 v{{ item.get('plan_version') }}</h2>
+        <div class="meta-row">
+          {% if item.get('id') == current_plan_id %}<span class="badge status status-executing">当前方案</span>{% endif %}
+          {{ risk_badge(item.get('risk_level')) }}
+        </div>
+      </header>
+      <div class="panel-body stack-tight">
+        <dl class="kv-grid">
+          <div class="kv-item"><dt>动作</dt><dd class="mono">{{ item.get('action_id') }}</dd></div>
+          <div class="kv-item"><dt>状态</dt><dd class="mono">{{ item.get('status') }}</dd></div>
+          <div class="kv-item"><dt>dry-run</dt><dd>{% if item.get('dry_run_ok') %}✓ 通过{% else %}✗ 未通过{% endif %}</dd></div>
+          <div class="kv-item"><dt>创建时间</dt><dd class="mono">{{ item.get('created_at')|dt }}</dd></div>
+          <div class="kv-item kv-wide"><dt>根因引用</dt><dd class="mono">{{ item.get('root_cause_id') or '—' }}</dd></div>
+        </dl>
+        <pre class="pre-block mono">{{ item.get('params')|json_pretty }}</pre>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+  {% else %}
+  {{ empty_state("尚未生成处置方案") }}
+  {% endif %}
+
+  {% elif active_tab == 'executions' %}
+  {% if executions %}
+  <section class="panel">
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr><th>动作</th><th>状态</th><th>尝试</th><th>幂等键</th><th>开始</th><th>结束</th><th>结果</th></tr>
+        </thead>
+        <tbody>
+          {% for item in executions %}
+          <tr>
+            <td class="mono">{{ item.get('action_id') }}</td>
+            <td><span class="badge">{{ item.get('status') }}</span></td>
+            <td class="mono">{{ item.get('attempt') }}</td>
+            <td><div class="mono truncate" title="{{ item.get('idempotency_key') }}">{{ item.get('idempotency_key') }}</div></td>
+            <td class="mono nowrap">{{ item.get('started_at')|dt('%m-%d %H:%M:%S') }}</td>
+            <td class="mono nowrap">{{ item.get('finished_at')|dt('%m-%d %H:%M:%S') }}</td>
+            <td><pre class="pre-block mono pre-compact">{{ item.get('result')|json_pretty }}</pre></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  {% else %}
+  {{ empty_state("暂无执行记录", "L0 自动执行或审批通过后会出现执行记录") }}
+  {% endif %}
+
+  {% elif active_tab == 'audit' %}
+  <section class="panel">
+    <header class="panel-head"><h2 class="panel-title">决策与干预时间线</h2></header>
+    <div class="panel-body">
+      {% if timeline %}
+      <ol class="timeline">
+        {% for item in timeline %}
+        <li class="timeline-item">
+          <span class="timeline-dot" aria-hidden="true"></span>
+          <div>
+            <p class="timeline-summary">{{ item.get('summary') }}</p>
+            <p class="timeline-meta mono">{{ item.get('ts')|dt }} · {{ item.get('type') }} · {{ item.get('actor') }}</p>
+          </div>
+        </li>
+        {% endfor %}
+      </ol>
+      {% else %}
+      {{ empty_state("暂无审计记录") }}
+      {% endif %}
+    </div>
+  </section>
+  {% endif %}
+</div>

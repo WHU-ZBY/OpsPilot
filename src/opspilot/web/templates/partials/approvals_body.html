@@ -1,0 +1,61 @@
+{% from "_macros.html" import status_badge, risk_badge, countdown, empty_state with context %}
+
+<section class="panel">
+  <header class="panel-head toolbar">
+    <span class="panel-title">审批队列</span>
+    <span class="count-pill">共 {{ total if total is not none else approvals|length }} 条</span>
+  </header>
+
+  {% if api_error %}
+  <div class="notice notice-warn" role="status">审批队列加载失败，请稍后重试。</div>
+  {% endif %}
+
+  {% if approvals %}
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>风险级</th>
+          <th>事故 / 动作</th>
+          <th>状态</th>
+          <th>提交时间</th>
+          <th>SLA 倒计时</th>
+          <th>操作</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in approvals %}
+        <tr data-approval-id="{{ item.get('id') }}">
+          <td>{{ risk_badge(item.get('risk_level')) }}</td>
+          <td>
+            <a class="cell-primary" href="/incidents/{{ item.get('incident_id') }}">{{ item.get('incident_title') or item.get('incident_id') }}</a>
+            <div class="cell-sub mono">{{ item.get('action_id') or '—' }} · {{ item.get('incident_id')|short_id }}</div>
+          </td>
+          <td>{{ status_badge(item.get('status')) }}</td>
+          <td class="mono nowrap">{{ item.get('created_at')|dt('%m-%d %H:%M:%S') }}</td>
+          <td>
+            <div>{{ countdown(item.get('sla_deadline'), item.get('sla_remaining_seconds', 0)) }}</div>
+            <div class="cell-sub mono">{{ item.get('sla_deadline')|dt('%m-%d %H:%M:%S') }}</div>
+          </td>
+          <td class="nowrap">
+            <a class="btn small" href="/approvals/{{ item.get('id') }}">查看 / 审批 →</a>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  {{ empty_state("没有待审批方案", "调整筛选条件，或清除筛选查看历史审批") }}
+  <div class="panel-foot">
+    <a class="btn small ghost" href="{{ clear_href }}">清除筛选</a>
+  </div>
+  {% endif %}
+
+  {% if next_href %}
+  <footer class="panel-foot">
+    <span class="count-pill">当前页已加载</span>
+    <a class="btn small" href="{{ next_href }}">下一页 →</a>
+  </footer>
+  {% endif %}
+</section>
