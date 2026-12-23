@@ -1,0 +1,76 @@
+{
+  "uid": "opspilot-obs",
+  "title": "OpsPilot Observability",
+  "tags": ["opspilot", "aiops"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "5s",
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Trace spans by kind/status",
+      "gridPos": {"x": 0, "y": 0, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "targets": [
+        {"refId": "A", "expr": "sum by (kind, status) (rate(ops_trace_spans_total[1m]))"}
+      ]
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Model tokens total",
+      "gridPos": {"x": 12, "y": 0, "w": 6, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "targets": [
+        {"refId": "A", "expr": "sum(gen_ai_client_inference_usage_total_tokens)"}
+      ]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Tool calls (ok vs error)",
+      "gridPos": {"x": 18, "y": 0, "w": 6, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "targets": [
+        {"refId": "A", "expr": "sum by (status) (ops_tool_calls_total)"}
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Tool latency p95 (s)",
+      "gridPos": {"x": 0, "y": 8, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le, tool) (rate(gen_ai_execute_tool_duration_seconds_bucket[5m])))"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Approval decisions & pending age",
+      "gridPos": {"x": 12, "y": 8, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "targets": [
+        {"refId": "A", "expr": "sum by (decision) (ops_approval_decisions_total)"},
+        {"refId": "B", "expr": "sum(ops_hitl_pending_age_seconds_sum) / clamp_min(sum(ops_hitl_pending_age_seconds_count), 1)"}
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "RAG retrievals & model calls",
+      "gridPos": {"x": 0, "y": 16, "w": 24, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "targets": [
+        {"refId": "A", "expr": "sum by (status) (ops_rag_retrievals_total)"},
+        {"refId": "B", "expr": "sum by (status) (ops_model_calls_total)"}
+      ]
+    }
+  ]
+}

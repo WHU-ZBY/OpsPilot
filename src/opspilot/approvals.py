@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Callable
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol, cast
@@ -15,6 +16,7 @@ from opspilot.agents.gate import EditValidationError, build_edited_plan
 from opspilot.auditor import AuditLogger
 from opspilot.graph.builder import SpineCompiledGraph
 from opspilot.models import ActionPlan, ApprovalDecision, RiskLevel, plan_id_for
+from opspilot.observability.tracing import Tracer, record_span, trace_scope
 from opspilot.settings import Settings
 from opspilot.state import IncidentState
 from opspilot.storage.approvals import (
@@ -125,6 +127,7 @@ class ApprovalService:
         auditor: AuditLogger | None = None,
         clock: Clock | None = None,
         policy: SlaPolicy | None = None,
+        tracer: Tracer | None = None,
     ) -> None:
         self._store = store
         self._graph = graph
@@ -132,6 +135,7 @@ class ApprovalService:
         self._auditor = auditor
         self._clock = clock if clock is not None else _utc_now
         self._policy = policy if policy is not None else SlaPolicy()
+        self._tracer = tracer
 
     @property
     def store(self) -> ApprovalStore:
@@ -181,6 +185,19 @@ class ApprovalService:
             0, int((created.sla_deadline - current).total_seconds())
         )
         self._emit("approval.created", payload)
+        record_span(
+            "approval.open",
+            "approval",
+            attrs={
+                "ops.approval.risk_level": created.risk_level,
+                "ops.approval.status": "pending",
+                "ops.approval.plan_action": plan.action_id,
+            },
+            start=current,
+            end=current,
+            trace_id=f"trace-{incident_id}",
+            tracer=self._tracer,
+        )
         return created
 
     async def start_incident(self, initial_state: IncidentState) -> IncidentState:
@@ -252,9 +269,32 @@ class ApprovalService:
             raise ApprovalConflictError(
                 f"approval {approval_id} is not pending at version {expected_version}"
             )
+        decided_at = updated.decided_at or self._clock()
+        record_span(
+            "approval.decide",
+            "approval",
+            attrs={
+                "ops.approval.decision": decision.action,
+                "ops.approval.risk_level": updated.risk_level,
+                "ops.approval.status": updated.status,
+                "ops.hitl.pending_age_s": max(
+                    0.0, (decided_at - record.created_at).total_seconds()
+                ),
+            },
+            start=record.created_at,
+            end=decided_at,
+            trace_id=f"trace-{updated.incident_id}",
+            tracer=self._tracer,
+        )
         config = thread_config(updated.incident_id)
-        await self._graph.ainvoke(Command(resume=decision), config=config)
-        state, paused = await self._settle_pause(config)
+        scope = (
+            trace_scope(self._tracer, f"trace-{updated.incident_id}")
+            if self._tracer is not None
+            else nullcontext()
+        )
+        with scope:
+            await self._graph.ainvoke(Command(resume=decision), config=config)
+            state, paused = await self._settle_pause(config)
         incident_status = str(state.get("status", ""))
         audit_payload: dict[str, object] = {
             "approval_id": updated.id,

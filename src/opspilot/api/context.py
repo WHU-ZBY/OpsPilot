@@ -27,6 +27,7 @@ from opspilot.ingest.store import IngestStore
 from opspilot.memory import MemoryService
 from opspilot.models import AlertEvent, ExecutionResult, Severity, plan_id_for
 from opspilot.models.ingest import IngestResult
+from opspilot.observability.tracing import Tracer, record_span, trace_scope
 from opspilot.settings import Settings
 from opspilot.state import IncidentState
 from opspilot.storage.approvals import ApprovalStore
@@ -67,6 +68,7 @@ class ApiContext:
     approval_service: ApprovalService | None = None
     clock: Callable[[], datetime] = field(default=lambda: datetime.now(UTC))
     deps_check: Callable[[], Awaitable[DepsInfo]] | None = None
+    tracer: Tracer = field(default_factory=Tracer)
 
     def require_graph(self) -> SpineCompiledGraph:
         if self.graph is None:
@@ -118,6 +120,25 @@ class ApiContext:
                 self.broker.publish(
                     "alert.created", alert_view(stored).model_dump(mode="json")
                 )
+        record_span(
+            "alert.ingest",
+            "ingest",
+            attrs={
+                "ops.alert.event_id": alert.event_id,
+                "ops.alert.service": alert.service,
+                "ops.alert.severity": alert.severity,
+                "ops.alert.accepted": result.accepted,
+                "ops.alert.deduped": result.deduped,
+                "ops.alert.aggregation": result.aggregation,
+                "ops.alert.id": result.alert_id,
+            },
+            trace_id=(
+                f"trace-{result.incident_id}"
+                if result.incident_id is not None
+                else f"alert-{result.alert_id}"
+            ),
+            tracer=self.tracer,
+        )
         return result
 
     async def investigate_new_incident(
@@ -142,21 +163,22 @@ class ApiContext:
             "state_version": 0,
             "alert": alert,
         }
-        final_state = await run_incident(
-            self.require_graph(),
-            initial_state,
-            self._status_callback(record),
-        )
-        final_status = final_state.get("status")
-        if final_status is not None:
-            await self.ingest_store.update_incident_status(
-                incident_id, status=final_status, updated_at=self.clock()
+        with trace_scope(self.tracer, f"trace-{incident_id}"):
+            final_state = await run_incident(
+                self.require_graph(),
+                initial_state,
+                self._status_callback(record),
             )
-        if (
-            final_status == "awaiting_approval"
-            and self.approval_service is not None
-        ):
-            await self.approval_service.recover_incident(incident_id)
+            final_status = final_state.get("status")
+            if final_status is not None:
+                await self.ingest_store.update_incident_status(
+                    incident_id, status=final_status, updated_at=self.clock()
+                )
+            if (
+                final_status == "awaiting_approval"
+                and self.approval_service is not None
+            ):
+                await self.approval_service.recover_incident(incident_id)
         await self.publish_execution_if_present(incident_id, dict(final_state))
 
     async def ingest_one(self, alert: AlertEvent) -> IngestResult:
@@ -232,6 +254,7 @@ def make_approval_service(
     auditor: Auditor,
     settings: Settings,
     clock: Callable[[], datetime],
+    tracer: Tracer | None = None,
 ) -> ApprovalService | None:
     if graph is None:
         return None
@@ -244,6 +267,7 @@ def make_approval_service(
         auditor=auditor,
         clock=clock,
         policy=SlaPolicy.from_settings(settings),
+        tracer=tracer,
     )
 
 

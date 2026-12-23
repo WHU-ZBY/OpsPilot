@@ -107,6 +107,15 @@ class Settings(BaseSettings):
     redis_url: str = "redis://localhost:6379/0"
     ingest_api_key: str = ""
 
+    # Observability (T13): Langfuse default, LangSmith optional, OTLP + trace file sinks
+    langfuse_public_key: str = ""
+    langfuse_secret_key: str = ""
+    langfuse_host: str = "https://cloud.langfuse.com"
+    langsmith_api_key: str = ""
+    langsmith_endpoint: str = "https://api.smith.langchain.com"
+    otlp_endpoint: str = ""
+    observability_trace_file: str = ""
+
 
 @lru_cache
 def get_settings() -> Settings:

@@ -599,12 +599,14 @@ class ModelGateway:
         return raw
 
     def _emit(self, span: Span) -> None:
-        if self._on_span is None:
-            return
-        try:
-            self._on_span(span)
-        except Exception as exc:
-            logger.warning("span_hook_failed", error=str(exc))
+        if self._on_span is not None:
+            try:
+                self._on_span(span)
+            except Exception as exc:
+                logger.warning("span_hook_failed", error=str(exc))
+        from opspilot.observability.tracing import publish_gateway_span
+
+        publish_gateway_span(span)
 
 
 async def _default_sleep(delay: float) -> None:

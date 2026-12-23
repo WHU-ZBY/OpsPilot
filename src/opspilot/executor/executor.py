@@ -35,6 +35,7 @@ from opspilot.executor.store import (
     PostgresExecutionStore,
 )
 from opspilot.models import ActionPlan, ExecutionResult, NodeError, plan_id_for
+from opspilot.observability.tracing import record_span
 from opspilot.settings import Settings, get_settings
 from opspilot.state import IncidentState
 from opspilot.storage.sql import AsyncpgSqlExecutor
@@ -147,6 +148,21 @@ class Executor:
             dry = self.dry_run(plan)
             if not dry.ok:
                 code = dry.code or "SEC_DEPUTY"
+                record_span(
+                    "executor.rejected",
+                    "tool",
+                    attrs={
+                        "gen_ai.operation.name": "execute_tool",
+                        "ops.tool": plan.action_id,
+                        "ops.execution.status": "rejected",
+                        "error.type": code,
+                    },
+                    start=self._clock(),
+                    end=self._clock(),
+                    status="error",
+                    error=dry.reason,
+                    trace_id=f"trace-{incident_id}",
+                )
                 audit_error = await self._emit_checked(
                     "execute_rejected",
                     incident_id,
@@ -196,9 +212,25 @@ class Executor:
                 if existing is not None:
                     return await self._reuse(state, existing)
                 return self._failure("ERR_EXEC", "execution claim failed")
+            sandbox_started = datetime.now(UTC)
             try:
                 result = await self._sandbox.run(plan.action_id, dry.params, key)
             except SandboxError as exc:
+                record_span(
+                    f"executor.{plan.action_id}",
+                    "tool",
+                    attrs={
+                        "gen_ai.operation.name": "execute_tool",
+                        "ops.tool": plan.action_id,
+                        "ops.execution.status": "rolled_back",
+                        "error.type": exc.code,
+                    },
+                    start=sandbox_started,
+                    end=datetime.now(UTC),
+                    status="error",
+                    error=str(exc),
+                    trace_id=f"trace-{incident_id}",
+                )
                 rollback = {
                     "action_id": rollback_policy_for(plan.action_id),
                     "restored": exc.restored,
@@ -245,6 +277,20 @@ class Executor:
                 status="succeeded",
                 result=result,
                 finished_at=self._clock(),
+            )
+            record_span(
+                f"executor.{plan.action_id}",
+                "tool",
+                attrs={
+                    "gen_ai.operation.name": "execute_tool",
+                    "ops.tool": plan.action_id,
+                    "ops.execution.status": "succeeded",
+                    "ops.execution.impact": dry.impact,
+                },
+                start=sandbox_started,
+                end=datetime.now(UTC),
+                status="ok",
+                trace_id=f"trace-{incident_id}",
             )
             execution = ExecutionResult(
                 status="succeeded",

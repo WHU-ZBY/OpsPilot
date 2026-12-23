@@ -10,7 +10,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal, cast
 
 from fastapi import Depends, FastAPI, Header, Query, Request, Response
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 from sse_starlette.sse import EventSourceResponse
 
 from opspilot.api.auth import (
@@ -120,6 +120,7 @@ from opspilot.models import (
     Severity,
 )
 from opspilot.models.ingest import AlertRecord, IncidentRow
+from opspilot.observability.failure import classify_failure
 
 TERMINAL_INCIDENT_STATUSES: frozenset[str] = frozenset({"done", "escalated", "failed"})
 SEVERITIES: frozenset[str] = frozenset({"critical", "warning", "info"})
@@ -1029,6 +1030,28 @@ def register_routes(app: FastAPI, ctx: ApiContext) -> None:
             status="ready" if is_ready else "down", deps=deps
         ).model_dump()
         return JSONResponse(status_code=200 if is_ready else 503, content=body)
+
+    @app.get("/metrics")
+    async def metrics() -> PlainTextResponse:
+        return PlainTextResponse(
+            ctx.tracer.metrics.render_prometheus(),
+            media_type="text/plain; version=0.0.4; charset=utf-8",
+        )
+
+    @app.get("/api/v1/traces/{trace_id}")
+    async def get_trace(
+        trace_id: str,
+        user: Annotated[AuthUser, Depends(require_user)],
+    ) -> dict[str, object]:
+        ensure_capability(user, READ_ROLES)
+        spans = ctx.tracer.trace(trace_id)
+        if not spans:
+            raise ApiError(404, "ERR_NOT_FOUND", f"trace {trace_id} not found")
+        return {
+            "trace_id": trace_id,
+            "spans": [span.to_dict() for span in spans],
+            "failure_layer": classify_failure(spans),
+        }
 
     @app.get("/api/v1/events")
     async def stream_events(

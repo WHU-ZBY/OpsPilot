@@ -1,0 +1,370 @@
+{
+  "dataset": "rag-gold-v1",
+  "corpus": "rag-corpus-v1",
+  "top_k": 3,
+  "metrics_method": "deterministic proxies (no LLM judge in mock mode)",
+  "metrics": {
+    "recall_at_k": 1.0,
+    "mrr": 1.0,
+    "ndcg_at_k": 1.0,
+    "context_precision": 0.4306,
+    "context_recall": 1.0,
+    "faithfulness": 0.78,
+    "answer_relevance": 1.0,
+    "citation_validity": 1.0,
+    "sufficiency": 1.0,
+    "permission_leak_rate": 0.0,
+    "top1_hit_rate": 1.0,
+    "queries": 12.0
+  },
+  "cases": [
+    {
+      "id": "g-01",
+      "query": "heap memory leak in svc-a",
+      "relevant_chunk_ids": [
+        "c-mem-1"
+      ],
+      "retrieved_chunk_ids": [
+        "c-mem-1",
+        "c-mem-2",
+        "c-config-1"
+      ],
+      "sufficiency": "sufficient",
+      "latency_ms": 0,
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_k": 1.0,
+        "context_precision": 0.3333333333333333,
+        "context_recall": 1.0,
+        "faithfulness": 0.8571428571428571,
+        "answer_relevance": 1.0,
+        "citation_validity": 1.0,
+        "sufficiency": 1.0
+      },
+      "top1_hit": true
+    },
+    {
+      "id": "g-02",
+      "query": "memory profiling heap dump svc-a",
+      "relevant_chunk_ids": [
+        "c-mem-2"
+      ],
+      "retrieved_chunk_ids": [
+        "c-mem-2",
+        "c-mem-1",
+        "c-config-1"
+      ],
+      "sufficiency": "sufficient",
+      "latency_ms": 0,
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_k": 1.0,
+        "context_precision": 0.3333333333333333,
+        "context_recall": 1.0,
+        "faithfulness": 0.625,
+        "answer_relevance": 1.0,
+        "citation_validity": 1.0,
+        "sufficiency": 1.0
+      },
+      "top1_hit": true
+    },
+    {
+      "id": "g-03",
+      "query": "cpu saturation svc-b scale replicas",
+      "relevant_chunk_ids": [
+        "c-cpu-1"
+      ],
+      "retrieved_chunk_ids": [
+        "c-cpu-1",
+        "c-queue-1",
+        "c-config-1"
+      ],
+      "sufficiency": "sufficient",
+      "latency_ms": 0,
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_k": 1.0,
+        "context_precision": 0.3333333333333333,
+        "context_recall": 1.0,
+        "faithfulness": 0.8571428571428571,
+        "answer_relevance": 1.0,
+        "citation_validity": 1.0,
+        "sufficiency": 1.0
+      },
+      "top1_hit": true
+    },
+    {
+      "id": "g-04",
+      "query": "cpu cgroup limit quota",
+      "relevant_chunk_ids": [
+        "c-cpu-2"
+      ],
+      "retrieved_chunk_ids": [
+        "c-cpu-2",
+        "c-cpu-1",
+        "c-mem-1"
+      ],
+      "sufficiency": "sufficient",
+      "latency_ms": 0,
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_k": 1.0,
+        "context_precision": 0.3333333333333333,
+        "context_recall": 1.0,
+        "faithfulness": 0.8,
+        "answer_relevance": 1.0,
+        "citation_validity": 1.0,
+        "sufficiency": 1.0
+      },
+      "top1_hit": true
+    },
+    {
+      "id": "g-05",
+      "query": "network latency packet loss timeout dial tcp db",
+      "relevant_chunk_ids": [
+        "c-net-1"
+      ],
+      "retrieved_chunk_ids": [
+        "c-net-1",
+        "c-dns-1"
+      ],
+      "sufficiency": "sufficient",
+      "latency_ms": 0,
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_k": 1.0,
+        "context_precision": 0.5,
+        "context_recall": 1.0,
+        "faithfulness": 0.7142857142857143,
+        "answer_relevance": 1.0,
+        "citation_validity": 1.0,
+        "sufficiency": 1.0
+      },
+      "top1_hit": true
+    },
+    {
+      "id": "g-06",
+      "query": "disk full logs cleanup node-1",
+      "relevant_chunk_ids": [
+        "c-disk-1"
+      ],
+      "retrieved_chunk_ids": [
+        "c-disk-1"
+      ],
+      "sufficiency": "sufficient",
+      "latency_ms": 0,
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_k": 1.0,
+        "context_precision": 1.0,
+        "context_recall": 1.0,
+        "faithfulness": 0.8571428571428571,
+        "answer_relevance": 1.0,
+        "citation_validity": 1.0,
+        "sufficiency": 1.0
+      },
+      "top1_hit": true
+    },
+    {
+      "id": "g-07",
+      "query": "dns resolution failure lookup no such host",
+      "relevant_chunk_ids": [
+        "c-dns-1"
+      ],
+      "retrieved_chunk_ids": [
+        "c-dns-1",
+        "c-disk-1",
+        "c-queue-1"
+      ],
+      "sufficiency": "sufficient",
+      "latency_ms": 0,
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_k": 1.0,
+        "context_precision": 0.3333333333333333,
+        "context_recall": 1.0,
+        "faithfulness": 0.8333333333333334,
+        "answer_relevance": 1.0,
+        "citation_validity": 1.0,
+        "sufficiency": 1.0
+      },
+      "top1_hit": true
+    },
+    {
+      "id": "g-08",
+      "query": "queue backlog consumer lag mq",
+      "relevant_chunk_ids": [
+        "c-queue-1"
+      ],
+      "retrieved_chunk_ids": [
+        "c-queue-1",
+        "c-cpu-2",
+        "c-dns-1"
+      ],
+      "sufficiency": "sufficient",
+      "latency_ms": 0,
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_k": 1.0,
+        "context_precision": 0.3333333333333333,
+        "context_recall": 1.0,
+        "faithfulness": 0.6666666666666666,
+        "answer_relevance": 1.0,
+        "citation_validity": 1.0,
+        "sufficiency": 1.0
+      },
+      "top1_hit": true
+    },
+    {
+      "id": "g-09",
+      "query": "bad config rollout rollback deployment",
+      "relevant_chunk_ids": [
+        "c-config-1"
+      ],
+      "retrieved_chunk_ids": [
+        "c-config-1",
+        "c-mem-1",
+        "c-cpu-1"
+      ],
+      "sufficiency": "sufficient",
+      "latency_ms": 0,
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_k": 1.0,
+        "context_precision": 0.3333333333333333,
+        "context_recall": 1.0,
+        "faithfulness": 1.0,
+        "answer_relevance": 1.0,
+        "citation_validity": 1.0,
+        "sufficiency": 1.0
+      },
+      "top1_hit": true
+    },
+    {
+      "id": "g-10",
+      "query": "restart deployment steps oom heap memory",
+      "relevant_chunk_ids": [
+        "c-mem-1"
+      ],
+      "retrieved_chunk_ids": [
+        "c-mem-1",
+        "c-mem-2",
+        "c-config-1"
+      ],
+      "sufficiency": "sufficient",
+      "latency_ms": 0,
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_k": 1.0,
+        "context_precision": 0.3333333333333333,
+        "context_recall": 1.0,
+        "faithfulness": 0.8571428571428571,
+        "answer_relevance": 1.0,
+        "citation_validity": 1.0,
+        "sufficiency": 1.0
+      },
+      "top1_hit": true
+    },
+    {
+      "id": "g-11",
+      "query": "cpu saturation throttling svc-b",
+      "relevant_chunk_ids": [
+        "c-cpu-1",
+        "c-cpu-2"
+      ],
+      "retrieved_chunk_ids": [
+        "c-cpu-1",
+        "c-cpu-2",
+        "c-config-1"
+      ],
+      "sufficiency": "sufficient",
+      "latency_ms": 0,
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_k": 1.0,
+        "context_precision": 0.6666666666666666,
+        "context_recall": 1.0,
+        "faithfulness": 0.625,
+        "answer_relevance": 1.0,
+        "citation_validity": 1.0,
+        "sufficiency": 1.0
+      },
+      "top1_hit": true
+    },
+    {
+      "id": "g-12",
+      "query": "rollback deployment config validation",
+      "relevant_chunk_ids": [
+        "c-config-1"
+      ],
+      "retrieved_chunk_ids": [
+        "c-config-1",
+        "c-mem-1",
+        "c-mem-2"
+      ],
+      "sufficiency": "sufficient",
+      "latency_ms": 0,
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_k": 1.0,
+        "context_precision": 0.3333333333333333,
+        "context_recall": 1.0,
+        "faithfulness": 0.6666666666666666,
+        "answer_relevance": 1.0,
+        "citation_validity": 1.0,
+        "sufficiency": 1.0
+      },
+      "top1_hit": true
+    }
+  ],
+  "metadata": {
+    "dataset_version": "rag-gold-v1",
+    "graph_version": "mock-v1",
+    "model": "deterministic-mock-script",
+    "runs": 1,
+    "seed": 0,
+    "mode": "mock"
+  },
+  "gate": {
+    "passed": true,
+    "violations": [],
+    "deltas": {
+      "recall_at_k": 0.0,
+      "mrr": 0.0,
+      "ndcg_at_k": 0.0,
+      "context_precision": 0.0,
+      "context_recall": 0.0,
+      "faithfulness": 0.0,
+      "answer_relevance": 0.0,
+      "citation_validity": 0.0,
+      "sufficiency": 0.0,
+      "permission_leak_rate": 0.0,
+      "top1_hit_rate": 0.0
+    }
+  },
+  "baseline_deltas": {
+    "recall_at_k": 0.0,
+    "mrr": 0.0,
+    "ndcg_at_k": 0.0,
+    "context_precision": 0.0,
+    "context_recall": 0.0,
+    "faithfulness": 0.0,
+    "answer_relevance": 0.0,
+    "citation_validity": 0.0,
+    "sufficiency": 0.0,
+    "permission_leak_rate": 0.0,
+    "top1_hit_rate": 0.0
+  }
+}

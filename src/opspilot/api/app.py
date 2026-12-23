@@ -41,6 +41,8 @@ from opspilot.ingest import (
 from opspilot.ingest.store import IngestStore
 from opspilot.memory import MemoryService
 from opspilot.models import AlertEvent
+from opspilot.observability.exporters import build_exporters
+from opspilot.observability.tracing import Tracer
 from opspilot.settings import get_settings
 from opspilot.storage.approvals import (
     ApprovalStore,
@@ -76,6 +78,7 @@ def create_app(
     ingestor: Ingestor | None = None,
     auth: AuthService | None = None,
     management: ManagementStore | None = None,
+    tracer: Tracer | None = None,
 ) -> FastAPI:
     settings = get_settings()
     broker = EventBroker()
@@ -83,6 +86,11 @@ def create_app(
     if graph is not None and ingestor is None:
         ingestor = _in_memory_ingestor()
     auth_service = auth if auth is not None else AuthService.from_settings(settings)
+    tracer_service = (
+        tracer
+        if tracer is not None
+        else Tracer(exporters=build_exporters(settings))
+    )
     ingest_store: IngestStore = (
         ingestor.store if ingestor is not None else InMemoryIngestStore()
     )
@@ -111,6 +119,7 @@ def create_app(
         graph=graph,
         ingestor=ingestor,
         clock=_utc_now,
+        tracer=tracer_service,
     )
     ctx.approval_service = make_approval_service(
         approval_store,
@@ -119,6 +128,7 @@ def create_app(
         auditor=auditor,
         settings=settings,
         clock=_utc_now,
+        tracer=tracer_service,
     )
 
     @asynccontextmanager
@@ -160,6 +170,7 @@ def create_app(
                 auditor=ctx.auditor,
                 settings=current_settings,
                 clock=_utc_now,
+                tracer=ctx.tracer,
             )
             if ctx.redis is not None:
                 consumer = AlertStreamConsumer(

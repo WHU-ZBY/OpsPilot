@@ -7,11 +7,13 @@ import time
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 import structlog
 
 from opspilot.auditor import AuditLogger, AuditWriteError
 from opspilot.models import SourceType
+from opspilot.observability.tracing import record_span
 from opspilot.tools.guard import PolicyError, ToolGuard
 from opspilot.tools.spec import (
     DEFAULT_TOOL_ERROR_CODE,
@@ -72,10 +74,31 @@ class ToolRegistry:
         call_id: str | None = None,
         trace_id: str | None = None,
     ) -> ToolResult:
+        started_at = datetime.now(UTC)
         result = await self._invoke_guarded(
             tool, args, call_id=call_id, trace_id=trace_id
         )
         await self._audit_call(result, tool, trace_id)
+        attrs: dict[str, object] = {
+            "gen_ai.operation.name": "execute_tool",
+            "ops.tool": tool,
+            "ops.tool.ok": result.ok,
+            "ops.tool.degraded": result.degraded,
+        }
+        error: str | None = None
+        if result.error is not None:
+            attrs["error.type"] = result.error.code
+            error = result.error.message
+        record_span(
+            f"tool.{tool}",
+            "tool",
+            attrs=attrs,
+            start=started_at,
+            end=datetime.now(UTC),
+            status="error" if not result.ok else "ok",
+            error=error,
+            trace_id=trace_id,
+        )
         return result
 
     async def _invoke_guarded(

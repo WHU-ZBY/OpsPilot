@@ -47,6 +47,8 @@ tags: [opspilot/api, opspilot/rest, project/aiops]
 | GET | `/audit` | 审计查询 | viewer+ |
 | GET | `/health` | 健康 | 公开 |
 | GET | `/ready` | 就绪 | 公开 |
+| GET | `/metrics` | Prometheus 指标导出（根路径） | 公开 |
+| GET | `/traces/{trace_id}` | Trace 查询（含失败分层） | viewer+ |
 
 ## 2 通用约定引用
 - 鉴权/RBAC/再认证：§3；分页/过滤/排序：《00》§5；幂等/乐观锁：《00》§6；错误码：《00》§4；枚举与共享 Schema：《00》§7；类型记号：《00》§12。
@@ -768,6 +770,40 @@ tags: [opspilot/api, opspilot/rest, project/aiops]
 依赖异常返回 `503`（同结构，`status=down`）。
 
 **示例**：`{"status":"ready","deps":{"postgres":"ok","redis":"ok","worker":"ok"}}`
+
+### 9.3 Trace 查询
+
+| 项 | 值 |
+| --- | --- |
+| 名称 | Trace 查询 |
+| 方法 / 路径 | `GET /api/v1/traces/{trace_id}` |
+| 描述 | 按 trace_id 返回 span 列表与失败分层（T13 可观测） |
+| 权限 | viewer+ |
+| 幂等 | 是（GET） |
+
+**Path 参数**：`trace_id`（string，必填；事故链路为 `trace-<incident_id>`）
+
+**响应体** `200`
+
+| 字段 | 类型 | 必返 | 说明 |
+| --- | --- | --- | --- |
+| trace_id | string | 是 | trace 标识 |
+| spans | array<object> | 是 | `{trace_id, span_id, parent_id, name, kind, attrs, start, end, status, error, duration_ms}`；kind 为 model/tool/retrieval/approval/node/ingest |
+| failure_layer | enum(`retrieval`,`tool`,`model`,`runtime`)? | 是 | 有失败时按规则归层；无失败为 null |
+
+**错误**：`401 ERR_AUTH`；`404 ERR_NOT_FOUND`
+
+### 9.4 指标导出（Prometheus）
+
+| 项 | 值 |
+| --- | --- |
+| 名称 | Prometheus 指标导出 |
+| 方法 / 路径 | `GET /metrics`（根路径，非 `/api/v1`） |
+| 描述 | Prometheus 文本格式；含 `ops_trace_spans_total`、`gen_ai_client_inference_usage_total_tokens`、`gen_ai_client_operation_duration_seconds`、`gen_ai_execute_tool_duration_seconds`、`ops_tool_calls_total`、`ops_hitl_pending_age_seconds`、`ops_approval_decisions_total`、`ops_rag_retrievals_total` 等 |
+| 权限 | 公开（内网抓取） |
+| 幂等 | 是（GET） |
+
+**响应** `200 text/plain; version=0.0.4`
 
 ## 10 与设计文档的一致性
 - 字段与枚举：`Alert/Incident/Evidence/Hypothesis/Plan/ActionExecution/Approval` 严格对应《06》表与《00》§7。

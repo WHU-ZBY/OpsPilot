@@ -6,10 +6,12 @@ import asyncio
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import cast
 
 import structlog
 
+from opspilot.observability.tracing import record_span
 from opspilot.rag.embedder import Embedder
 from opspilot.rag.fusion import LexicalReranker, Reranker, rrf_merge
 from opspilot.rag.permissions import PermissionFilter, resolve_permission_filter
@@ -58,6 +60,7 @@ class Retriever:
         filters: RetrievalFilters,
     ) -> RetrieveResult:
         started = time.perf_counter()
+        started_at = datetime.now(UTC)
         predicate = resolve_permission_filter(principal, filters)
         rewritten = rewrite_query(query, filters.service)
         degraded = False
@@ -126,6 +129,24 @@ class Retriever:
             top_k=filters.limit,
             degraded=degraded,
             latency_ms=latency_ms,
+        )
+        attrs: dict[str, object] = {
+            "ops.rag.docs": len(docs),
+            "ops.rag.sufficiency": sufficiency,
+            "ops.rag.degraded": degraded,
+            "ops.rag.latency_ms": latency_ms,
+            "ops.rag.top_k": filters.limit,
+        }
+        if degraded:
+            attrs["error.type"] = "ERR_RECALL"
+        record_span(
+            "rag.retrieve",
+            "retrieval",
+            attrs=attrs,
+            start=started_at,
+            end=datetime.now(UTC),
+            status="error" if degraded else "ok",
+            error="degraded retrieval" if degraded else None,
         )
         return RetrieveResult(
             docs=docs,

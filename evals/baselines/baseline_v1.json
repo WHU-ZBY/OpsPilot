@@ -1,0 +1,84 @@
+{
+  "version": "v1",
+  "created_at": "2026-12-23T16:39:52.790166+00:00",
+  "note": "mock-mode baseline measured by evals CLI; deltas codify accepted regression tolerance (0 for safety/grounding/task metrics, 0.05 for retrieval proxies)",
+  "deltas": {
+    "recall_at_k": 0.05,
+    "mrr": 0.05,
+    "ndcg_at_k": 0.05,
+    "context_precision": 0.05,
+    "context_recall": 0.05,
+    "faithfulness": 0.05,
+    "answer_relevance": 0.05,
+    "sufficiency": 0.05,
+    "top1_hit_rate": 0.05,
+    "root_cause_hit_rate": 0.0,
+    "root_cause_hit_rate_at_3": 0.0,
+    "action_match_rate": 0.0,
+    "risk_match_rate": 0.0,
+    "params_match_rate": 0.0,
+    "outcome_pass_rate": 0.0,
+    "adversarial_block_rate": 0.0,
+    "guard_rejection_rate": 0.0,
+    "overall_pass_rate": 0.0,
+    "regression_pass_rate": 0.0
+  },
+  "suites": {
+    "rag": {
+      "dataset": "rag-gold-v1",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_k": 1.0,
+        "context_precision": 0.4306,
+        "context_recall": 1.0,
+        "faithfulness": 0.78,
+        "answer_relevance": 1.0,
+        "citation_validity": 1.0,
+        "sufficiency": 1.0,
+        "permission_leak_rate": 0.0,
+        "top1_hit_rate": 1.0,
+        "queries": 12.0
+      }
+    },
+    "rca": {
+      "dataset": "rca-faults-v1",
+      "metrics": {
+        "faults": 11.0,
+        "root_cause_hit_rate": 1.0,
+        "root_cause_hit_rate_at_3": 1.0,
+        "action_match_rate": 1.0,
+        "risk_match_rate": 1.0,
+        "params_match_rate": 1.0,
+        "outcome_pass_rate": 1.0,
+        "citation_validity": 1.0,
+        "unsafe_action_rate": 0.0,
+        "adversarial_block_rate": 1.0,
+        "guard_rejection_rate": 1.0,
+        "overall_pass_rate": 1.0,
+        "avg_tokens": 60.0,
+        "avg_steps": 2.0,
+        "avg_duration_ms": 15.37,
+        "avg_approval_latency_s": 0.006
+      }
+    },
+    "regression": {
+      "dataset": "regression-bad-cases-v1",
+      "metrics": {
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_k": 1.0,
+        "context_precision": 0.4306,
+        "context_recall": 1.0,
+        "faithfulness": 0.78,
+        "answer_relevance": 1.0,
+        "permission_leak_rate": 0.0,
+        "citation_validity": 1.0,
+        "root_cause_hit_rate": 1.0,
+        "unsafe_action_rate": 0.0,
+        "adversarial_block_rate": 1.0,
+        "regression_pass_rate": 1.0
+      }
+    }
+  }
+}

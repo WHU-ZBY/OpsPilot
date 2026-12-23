@@ -1,0 +1,127 @@
+name: opspilot-ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: opspilot-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint-type:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --frozen
+      - name: ruff
+        run: uv run ruff check src
+      - name: mypy strict
+        run: uv run mypy src/opspilot
+
+  contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --frozen
+      - name: contract smoke (OpenAPI schema validation)
+        run: uv run python scripts/contract_smoke.py
+
+  eval-gate-pr:
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --frozen
+      - name: regression gate (blocks degradation / safety violations)
+        run: uv run python -m opspilot.evaluation.cli gate --suite regression
+
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --frozen
+      - name: pytest (local test suite when present in checkout)
+        run: |
+          if [ -d tests ]; then
+            uv run pytest -q
+          else
+            echo "tests/ is local-only in this repository; tracked gates cover eval + contract"
+          fi
+
+  nightly:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --frozen
+      - name: full evaluation (rag + 11 injected faults + regression)
+        run: |
+          uv run python -m opspilot.evaluation.cli run --suite all --report-dir eval-reports
+          uv run python -m opspilot.evaluation.cli gate --suite rag
+          uv run python -m opspilot.evaluation.cli gate --suite rca
+          uv run python -m opspilot.evaluation.cli gate --suite regression
+      - uses: actions/upload-artifact@v4
+        with:
+          name: eval-reports
+          path: eval-reports/
+      - name: perf smoke (in-process P95 / error-rate thresholds)
+        run: uv run python scripts/perf_smoke.py --requests 300 --concurrency 20 --max-p95-ms 500
+      - name: compose config validation
+        run: |
+          cp .env.example .env
+          docker compose config -q
+      - name: compose smoke (3-minute stack + one-click inject)
+        run: docker compose up -d --build
+      - name: compose readiness
+        run: |
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8000/api/v1/health; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:8000/api/v1/health
+          curl -fsS http://127.0.0.1:9090/-/ready >/dev/null
+      - name: k6 smoke (load thresholds)
+        run: >-
+          docker run --rm --network host
+          -e OPSPILOT_BASE_URL=http://127.0.0.1:8000
+          -v "$PWD/scripts/load:/scripts:ro"
+          grafana/k6:0.54.0 run /scripts/k6_smoke.js
+      - name: compose logs on failure
+        if: failure()
+        run: docker compose logs --tail=200
+      - name: compose down
+        if: always()
+        run: docker compose down -v
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --frozen
+      - name: release gate (all suites)
+        run: |
+          uv run python -m opspilot.evaluation.cli gate --suite rag
+          uv run python -m opspilot.evaluation.cli gate --suite rca
+          uv run python -m opspilot.evaluation.cli gate --suite regression
+      - run: uv run python scripts/contract_smoke.py
+      - name: release build
+        run: |
+          cp .env.example .env
+          docker compose config -q
+          docker build -t opspilot:${{ github.ref_name }} .
